@@ -1,0 +1,61 @@
+import type { BallEvent, ExtraType, MatchStatus, MatchSummary, PublicUser, UserRole } from '@krikbuzz/shared';
+
+export interface AuthResult {
+  token: string;
+  user: PublicUser;
+}
+
+export interface AppendBallInput {
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  over: number;
+  ballInOver: number;
+  oversDisplay: string;
+  runs: number;
+  batsmanRuns: number;
+  extras: number;
+  extraType: ExtraType | null;
+  isLegal: boolean;
+  isWicket: boolean;
+  wicketType: string | null;
+  batter: string;
+  nonStriker: string;
+  bowler: string;
+  totalRuns: number;
+  wickets: number;
+  commentary: string;
+}
+
+export interface MatchUpdatePatch {
+  status?: MatchStatus;
+  currentCycle?: number;
+  currentInnings?: 1 | 2;
+  battingTeam?: string;
+  bowlingTeam?: string;
+  targetRuns?: number | null;
+}
+
+export interface SeedMatchInput {
+  id: string;
+  title: string;
+  teamA: string;
+  teamB: string;
+  oversPerInnings: number;
+}
+
+export interface DataStore {
+  readonly kind: 'supabase' | 'memory';
+  signup(input: { email: string; password: string; name: string }): Promise<AuthResult>;
+  login(input: { email: string; password: string }): Promise<AuthResult>;
+  verifyToken(token: string): Promise<PublicUser>;
+  ensureSeedUser(input: { email: string; password: string; name: string; role: UserRole }): Promise<PublicUser>;
+
+  ensureMatch(input: SeedMatchInput): Promise<MatchSummary>;
+  getMatches(): Promise<MatchSummary[]>;
+  getMatch(matchId: string): Promise<MatchSummary | null>;
+  getBallsAfter(matchId: string, sinceSeq: number): Promise<BallEvent[]>;
+  getCurrentInningsBalls(matchId: string): Promise<BallEvent[]>;
+  appendBall(input: AppendBallInput): Promise<BallEvent>;
+  updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary>;
+}

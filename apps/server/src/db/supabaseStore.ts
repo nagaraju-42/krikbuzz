@@ -1,0 +1,444 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { jwtVerify } from 'jose';
+import {
+  computeScoreboardFromBalls,
+  type BallEvent,
+  type ExtraType,
+  type MatchSummary,
+  type PublicUser,
+  type UserRole,
+} from '@krikbuzz/shared';
+import type { AppConfig } from '../config/env.js';
+import { HttpError } from '../errors.js';
+import type { AppendBallInput, AuthResult, DataStore, MatchUpdatePatch, SeedMatchInput } from './store.js';
+
+interface DbMatchRow {
+  id: string;
+  title: string;
+  team_a: string;
+  team_b: string;
+  status: MatchSummary['status'];
+  overs_per_innings: number;
+  current_cycle: number;
+  current_innings: 1 | 2;
+  batting_team: string;
+  bowling_team: string;
+  target_runs: number | null;
+  last_seq: number;
+}
+
+interface DbBallRow {
+  id: string;
+  match_id: string;
+  cycle: number;
+  seq: number;
+  innings: 1 | 2;
+  over_number: number;
+  ball_in_over: number;
+  overs_display: string;
+  runs: number;
+  batsman_runs: number;
+  extras: number;
+  extra_type: ExtraType | null;
+  is_legal: boolean;
+  is_wicket: boolean;
+  wicket_type: string | null;
+  batter: string;
+  non_striker: string;
+  bowler: string;
+  total_runs: number;
+  wickets: number;
+  commentary: string;
+  created_at: string;
+}
+
+function mapBallRow(row: DbBallRow): BallEvent {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    cycle: Number(row.cycle),
+    seq: Number(row.seq),
+    innings: row.innings,
+    over: Number(row.over_number),
+    ballInOver: Number(row.ball_in_over),
+    oversDisplay: row.overs_display,
+    runs: Number(row.runs),
+    batsmanRuns: Number(row.batsman_runs),
+    extras: Number(row.extras),
+    extraType: row.extra_type,
+    isLegal: Boolean(row.is_legal),
+    isWicket: Boolean(row.is_wicket),
+    wicketType: row.wicket_type,
+    batter: row.batter,
+    nonStriker: row.non_striker,
+    bowler: row.bowler,
+    totalRuns: Number(row.total_runs),
+    wickets: Number(row.wickets),
+    commentary: row.commentary ?? '',
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Full Supabase DataStore (Supabase Auth + Supabase PostgreSQL via HTTPS).
+ * Uses service_role on the server for atomic ball sequencing and role enforcement,
+ * avoiding IPv4/IPv6 direct Postgres socket issues on free-tier hosts.
+ */
+export class SupabaseStore implements DataStore {
+  public readonly kind = 'supabase' as const;
+  private readonly admin: SupabaseClient;
+  private readonly anon: SupabaseClient;
+  private readonly jwtSecretKey: Uint8Array | null;
+
+  constructor(cfg: AppConfig) {
+    this.admin = createClient(cfg.supabaseUrl, cfg.supabaseServiceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    this.anon = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    this.jwtSecretKey = cfg.supabaseJwtSecret ? new TextEncoder().encode(cfg.supabaseJwtSecret) : null;
+  }
+
+  async signup(input: { email: string; password: string; name: string }): Promise<AuthResult> {
+    const email = input.email.toLowerCase();
+
+    // Admin createUser with email_confirm:true avoids email-delivery delays/rate limits
+    // during live automated tests while still creating a real auth.users account.
+    const { data: created, error: createErr } = await this.admin.auth.admin.createUser({
+      email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { name: input.name },
+    });
+
+    if (createErr) {
+      const msg = createErr.message.toLowerCase();
+      if (msg.includes('already') || msg.includes('exists') || createErr.status === 422) {
+        throw new HttpError(409, 'Email is already registered');
+      }
+      throw new HttpError(400, createErr.message);
+    }
+
+    const userId = created.user.id;
+    const { error: profileErr } = await this.admin.from('profiles').upsert({
+      id: userId,
+      email,
+      name: input.name,
+      role: 'fan',
+    });
+
+    if (profileErr) {
+      throw new HttpError(500, `Failed to persist profile: ${profileErr.message}`);
+    }
+
+    return this.login({ email, password: input.password });
+  }
+
+  async login(input: { email: string; password: string }): Promise<AuthResult> {
+    const email = input.email.toLowerCase();
+    const { data, error } = await this.anon.auth.signInWithPassword({
+      email,
+      password: input.password,
+    });
+
+    if (error || !data.session || !data.user) {
+      throw new HttpError(401, 'Invalid email or password');
+    }
+
+    const profile = await this.fetchProfile(data.user.id, email, data.user.user_metadata?.name);
+    return {
+      token: data.session.access_token,
+      user: profile,
+    };
+  }
+
+  async verifyToken(token: string): Promise<PublicUser> {
+    let userId: string | null = null;
+
+    // Fast path: verify HS256 JWT locally when SUPABASE_JWT_SECRET is provided;
+    // gracefully fall back to auth.getUser() for asymmetric (JWKS/ES256) projects.
+    if (this.jwtSecretKey) {
+      try {
+        const { payload } = await jwtVerify(token, this.jwtSecretKey);
+        if (typeof payload.sub === 'string' && payload.sub) {
+          userId = payload.sub;
+        }
+      } catch {
+        userId = null;
+      }
+    }
+
+    if (!userId) {
+      const { data, error } = await this.admin.auth.getUser(token);
+      if (error || !data.user) {
+        throw new HttpError(401, 'Invalid or expired bearer token');
+      }
+      userId = data.user.id;
+    }
+
+    const { data: profile, error: profileErr } = await this.admin
+      .from('profiles')
+      .select('id, email, name, role')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (profileErr || !profile) {
+      throw new HttpError(401, 'User profile not found');
+    }
+
+    return {
+      id: profile.id,
+      email: profile.email,
+      name: profile.name,
+      role: profile.role as UserRole,
+    };
+  }
+
+  private async fetchProfile(userId: string, fallbackEmail: string, fallbackName?: string): Promise<PublicUser> {
+    const { data, error } = await this.admin
+      .from('profiles')
+      .select('id, email, name, role')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error) {
+      throw new HttpError(500, `Failed to read profile: ${error.message}`);
+    }
+
+    if (!data) {
+      const created: PublicUser = {
+        id: userId,
+        email: fallbackEmail,
+        name: fallbackName || fallbackEmail.split('@')[0],
+        role: 'fan',
+      };
+      await this.admin.from('profiles').upsert(created);
+      return created;
+    }
+
+    return {
+      id: data.id,
+      email: data.email,
+      name: data.name,
+      role: data.role as UserRole,
+    };
+  }
+
+  async ensureSeedUser(input: { email: string; password: string; name: string; role: UserRole }): Promise<PublicUser> {
+    const email = input.email.toLowerCase();
+    const { data: existingProfile } = await this.admin
+      .from('profiles')
+      .select('id, email, name, role')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existingProfile) {
+      if (existingProfile.role !== input.role || existingProfile.name !== input.name) {
+        await this.admin
+          .from('profiles')
+          .update({ role: input.role, name: input.name })
+          .eq('id', existingProfile.id);
+      }
+      return {
+        id: existingProfile.id,
+        email: existingProfile.email,
+        name: input.name,
+        role: input.role,
+      };
+    }
+
+    const { data: created, error } = await this.admin.auth.admin.createUser({
+      email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { name: input.name },
+    });
+
+    let userId = created?.user?.id;
+    if (error) {
+      // If auth.users already exists without a profile row, locate by email
+      const { data: listData } = await this.admin.auth.admin.listUsers();
+      const matched = listData?.users?.find((u) => u.email?.toLowerCase() === email);
+      if (!matched) throw new HttpError(500, `Seed user error: ${error.message}`);
+      userId = matched.id;
+    }
+
+    if (!userId) throw new HttpError(500, 'Failed to resolve seeded user ID');
+
+    const profile: PublicUser = { id: userId, email, name: input.name, role: input.role };
+    const { error: upsertErr } = await this.admin.from('profiles').upsert(profile);
+    if (upsertErr) throw new HttpError(500, `Failed to upsert seed profile: ${upsertErr.message}`);
+    return profile;
+  }
+
+  private async toMatchSummary(row: DbMatchRow): Promise<MatchSummary> {
+    const { data: ballRows, error } = await this.admin
+      .from('balls')
+      .select('*')
+      .eq('match_id', row.id)
+      .eq('cycle', row.current_cycle)
+      .eq('innings', row.current_innings)
+      .order('seq', { ascending: true });
+
+    if (error) {
+      throw new HttpError(500, `Failed to load innings balls: ${error.message}`);
+    }
+
+    const inningsBalls = ((ballRows ?? []) as DbBallRow[]).map(mapBallRow);
+    return {
+      id: row.id,
+      title: row.title,
+      teamA: row.team_a,
+      teamB: row.team_b,
+      status: row.status,
+      oversPerInnings: Number(row.overs_per_innings),
+      currentCycle: Number(row.current_cycle),
+      currentInnings: row.current_innings,
+      battingTeam: row.batting_team,
+      bowlingTeam: row.bowling_team,
+      targetRuns: row.target_runs === null ? null : Number(row.target_runs),
+      lastSeq: Number(row.last_seq),
+      scoreboard: computeScoreboardFromBalls({
+        matchId: row.id,
+        cycle: Number(row.current_cycle),
+        innings: row.current_innings,
+        battingTeam: row.batting_team,
+        bowlingTeam: row.bowling_team,
+        targetRuns: row.target_runs === null ? null : Number(row.target_runs),
+        oversPerInnings: Number(row.overs_per_innings),
+        lastSeq: Number(row.last_seq),
+        inningsBalls,
+      }),
+    };
+  }
+
+  async ensureMatch(input: SeedMatchInput): Promise<MatchSummary> {
+    const existing = await this.getMatch(input.id);
+    if (existing) return existing;
+
+    const { data, error } = await this.admin
+      .from('matches')
+      .insert({
+        id: input.id,
+        title: input.title,
+        team_a: input.teamA,
+        team_b: input.teamB,
+        status: 'live',
+        overs_per_innings: input.oversPerInnings,
+        current_cycle: 1,
+        current_innings: 1,
+        batting_team: input.teamA,
+        bowling_team: input.teamB,
+        target_runs: null,
+        last_seq: 0,
+      })
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new HttpError(500, `Failed to initialize match '${input.id}': ${error?.message}`);
+    }
+    return this.toMatchSummary(data as DbMatchRow);
+  }
+
+  async getMatches(): Promise<MatchSummary[]> {
+    const { data, error } = await this.admin.from('matches').select('*').order('created_at', { ascending: true });
+    if (error) throw new HttpError(500, `Failed to load matches: ${error.message}`);
+    return Promise.all(((data ?? []) as DbMatchRow[]).map((row) => this.toMatchSummary(row)));
+  }
+
+  async getMatch(matchId: string): Promise<MatchSummary | null> {
+    const { data, error } = await this.admin.from('matches').select('*').eq('id', matchId).maybeSingle();
+    if (error) throw new HttpError(500, `Failed to load match: ${error.message}`);
+    return data ? this.toMatchSummary(data as DbMatchRow) : null;
+  }
+
+  async getBallsAfter(matchId: string, sinceSeq: number): Promise<BallEvent[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('balls')
+      .select('*')
+      .eq('match_id', matchId)
+      .gt('seq', sinceSeq)
+      .order('seq', { ascending: true });
+
+    if (error) throw new HttpError(500, `Failed to fetch balls: ${error.message}`);
+    return ((data ?? []) as DbBallRow[]).map(mapBallRow);
+  }
+
+  async getCurrentInningsBalls(matchId: string): Promise<BallEvent[]> {
+    const { data: match, error: mErr } = await this.admin
+      .from('matches')
+      .select('current_cycle, current_innings')
+      .eq('id', matchId)
+      .maybeSingle();
+
+    if (mErr) throw new HttpError(500, mErr.message);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('balls')
+      .select('*')
+      .eq('match_id', matchId)
+      .eq('cycle', match.current_cycle)
+      .eq('innings', match.current_innings)
+      .order('seq', { ascending: true });
+
+    if (error) throw new HttpError(500, error.message);
+    return ((data ?? []) as DbBallRow[]).map(mapBallRow);
+  }
+
+  async appendBall(input: AppendBallInput): Promise<BallEvent> {
+    const { data, error } = await this.admin.rpc('append_ball', {
+      p_match_id: input.matchId,
+      p_cycle: input.cycle,
+      p_innings: input.innings,
+      p_over_number: input.over,
+      p_ball_in_over: input.ballInOver,
+      p_overs_display: input.oversDisplay,
+      p_runs: input.runs,
+      p_batsman_runs: input.batsmanRuns,
+      p_extras: input.extras,
+      p_extra_type: input.extraType,
+      p_is_legal: input.isLegal,
+      p_is_wicket: input.isWicket,
+      p_wicket_type: input.wicketType,
+      p_batter: input.batter,
+      p_non_striker: input.nonStriker,
+      p_bowler: input.bowler,
+      p_total_runs: input.totalRuns,
+      p_wickets: input.wickets,
+      p_commentary: input.commentary,
+    });
+
+    if (error || !data) {
+      throw new HttpError(500, `Failed to append ball: ${error?.message}`);
+    }
+    return mapBallRow(data as DbBallRow);
+  }
+
+  async updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary> {
+    const dbPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.status !== undefined) dbPatch.status = patch.status;
+    if (patch.currentCycle !== undefined) dbPatch.current_cycle = patch.currentCycle;
+    if (patch.currentInnings !== undefined) dbPatch.current_innings = patch.currentInnings;
+    if (patch.battingTeam !== undefined) dbPatch.batting_team = patch.battingTeam;
+    if (patch.bowlingTeam !== undefined) dbPatch.bowling_team = patch.bowlingTeam;
+    if (patch.targetRuns !== undefined) dbPatch.target_runs = patch.targetRuns;
+
+    const { data, error } = await this.admin
+      .from('matches')
+      .update(dbPatch)
+      .eq('id', matchId)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new HttpError(500, `Failed to update match: ${error?.message}`);
+    }
+    return this.toMatchSummary(data as DbMatchRow);
+  }
+}

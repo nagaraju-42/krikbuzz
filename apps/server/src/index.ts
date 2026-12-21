@@ -1,0 +1,104 @@
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { hasSupabaseConfig, loadConfig } from './config/env.js';
+import { MemoryStore } from './db/memoryStore.js';
+import type { DataStore } from './db/store.js';
+import { SupabaseStore } from './db/supabaseStore.js';
+import { MatchSimulator } from './cricket/simulator.js';
+import { createExpressApp } from './app.js';
+import { MatchWsHub } from './ws/hub.js';
+
+export interface ServerRuntime {
+  httpServer: http.Server;
+  store: DataStore;
+  hub: MatchWsHub;
+  simulator: MatchSimulator;
+  close(): Promise<void>;
+}
+
+export async function createServerRuntime(options?: {
+  store?: DataStore;
+  startDemoLoop?: boolean;
+  ballIntervalMs?: number;
+  oversPerInnings?: number;
+}): Promise<ServerRuntime> {
+  const cfg = loadConfig();
+  const store: DataStore =
+    options?.store ?? (hasSupabaseConfig(cfg) ? new SupabaseStore(cfg) : new MemoryStore());
+
+  if (store.kind === 'memory' && !options?.store) {
+    console.warn('[boot] SUPABASE_* env vars not set — running with in-memory store (dev/test mode)');
+  }
+
+  await store.ensureMatch({
+    id: 'demo',
+    title: 'Mumbai Strikers vs Bengaluru Royals — Live T20',
+    teamA: 'Mumbai Strikers',
+    teamB: 'Bengaluru Royals',
+    oversPerInnings: options?.oversPerInnings ?? cfg.demoOversPerInnings,
+  });
+
+  // Ensure demo fan & admin logins exist in both dev memory store and live Supabase mode.
+  await store.ensureSeedUser({
+    email: cfg.seedAdminEmail,
+    password: cfg.seedAdminPassword,
+    name: cfg.seedAdminName,
+    role: 'admin',
+  });
+  await store.ensureSeedUser({
+    email: cfg.seedFanEmail,
+    password: cfg.seedFanPassword,
+    name: cfg.seedFanName,
+    role: 'fan',
+  });
+
+  // Create HTTP server first so Express and native /ws share the exact same port.
+  let expressHandler: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | null = null;
+  const httpServer = http.createServer((req, res) => {
+    expressHandler?.(req, res);
+  });
+
+  const hub = new MatchWsHub(httpServer, store);
+  const simulator = new MatchSimulator(
+    store,
+    hub,
+    options?.ballIntervalMs ?? cfg.demoBallIntervalMs
+  );
+  const app = createExpressApp(store, hub, simulator);
+  expressHandler = app;
+
+  if (options?.startDemoLoop ?? cfg.demoSimulatorEnabled) {
+    simulator.startDemoLoop('demo');
+  }
+
+  return {
+    httpServer,
+    store,
+    hub,
+    simulator,
+    async close() {
+      simulator.stop();
+      await hub.close();
+      httpServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    },
+  };
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  import.meta.url.toLowerCase() === pathToFileURL(path.resolve(process.argv[1])).href.toLowerCase();
+if (isEntrypoint) {
+  const cfg = loadConfig();
+  createServerRuntime()
+    .then(({ httpServer, store }) => {
+      httpServer.listen(cfg.port, '0.0.0.0', () => {
+        console.log(`[krikbuzz] listening on http://0.0.0.0:${cfg.port} (store=${store.kind})`);
+      });
+    })
+    .catch((err) => {
+      console.error('[krikbuzz] fatal startup error:', err);
+      process.exit(1);
+    });
+}
