@@ -7,8 +7,8 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Auth & roles:** Supabase Auth signup/login with Bearer JWT checks and server-side `fan` / `admin` roles
 - [x] **Live scoreboard & ball feed:** Sequenced deliveries (`seq`), legal-ball-only overs (wides/no-balls add runs without advancing overs), run rate, and looping `demo` T20 match
 - [x] **WebSocket hub & replay:** Native `/ws?matchId=<id>&since=<seq>` fan-out and ordered reconnect catch-up
-- [x] **Predictions & scoring core:** Over-locking before ball 1, one prediction per fan per over, automatic `10 / 3 / 0` scoring on over completion (REST endpoints next)
-- [ ] **Predictions API, fan chat & Redis scaling:** Prediction/leaderboard routes, chat rate limit (5 msgs / 10s), and Redis Pub/Sub across instances
+- [x] **Predictions & leaderboard:** Over-locking before ball 1, one prediction per fan per over, `10 / 3 / 0` scoring, and live leaderboard endpoints
+- [ ] **Fan chat & Redis scaling:** Chat rate limit (5 msgs / 10s), realtime chat broadcast, and Redis Pub/Sub across instances
 - [ ] **AI features (OpenRouter):** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, chat moderation (`422`), and innings highlights
 - [ ] **Frontend & extras:** Mobile-first React UI, offline PWA scorecard, push wicket alerts, and voice Q&A
 
@@ -60,6 +60,8 @@ Seeded via `npm run seed` (values can be changed in `.env`):
 - `POST /api/auth/login` `{ email, password }` -> `{ token, user }`
 - `GET /api/matches`
 - `GET /api/matches/:id/balls?since=<seq>` -> `{ balls: [...] }`
+- `POST /api/matches/:id/predictions` `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`)
+- `GET /api/matches/:id/leaderboard`
 - `POST /api/matches/:id/simulate` (admin only)
 - `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 

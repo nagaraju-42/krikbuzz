@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { simulateSchema } from '@krikbuzz/shared';
+import { predictionSchema, simulateSchema } from '@krikbuzz/shared';
 import type { MatchSimulator } from '../cricket/simulator.js';
 import type { DataStore } from '../db/store.js';
 import { HttpError } from '../errors.js';
@@ -44,6 +44,47 @@ export function createMatchesRouter(store: DataStore, simulator: MatchSimulator)
 
       const balls = await store.getBallsAfter(matchId, since);
       res.json({ balls });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/predictions', requireAuth, async (req, res, next) => {
+    try {
+      const parsed = predictionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid prediction payload');
+      }
+
+      const matchId = getMatchId(req.params.id);
+      const prediction = await store.createPrediction({
+        matchId,
+        userId: req.user!.id,
+        innings: parsed.data.innings,
+        over: parsed.data.over,
+        bucket: parsed.data.bucket,
+      });
+      res.status(201).json({ prediction });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/predictions', requireAuth, async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const predictions = await store.getUserPredictions(matchId, req.user!.id);
+      res.json({ predictions });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/leaderboard', async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const leaderboard = await store.getLeaderboard(matchId);
+      res.json({ leaderboard });
     } catch (err) {
       next(err);
     }
