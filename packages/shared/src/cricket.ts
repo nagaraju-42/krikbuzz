@@ -1,4 +1,11 @@
-import type { BallEvent, ExtraType, PredictionBucket, ScoreboardSnapshot } from './types.js';
+import type {
+  BallEvent,
+  ExtraType,
+  LeaderboardEntry,
+  MatchSummary,
+  PredictionBucket,
+  ScoreboardSnapshot,
+} from './types.js';
 
 /**
  * Only legal deliveries advance the over counter (wides and no-balls do not).
@@ -137,4 +144,73 @@ export function scorePredictionBucket(predicted: PredictionBucket, actualRunsInO
   const order: PredictionBucket[] = ['0-5', '6-10', '11+'];
   const distance = Math.abs(order.indexOf(predicted) - order.indexOf(actual));
   return distance === 1 ? 3 : 0;
+}
+
+/**
+ * Validates whether a prediction for (innings, over) can still be accepted.
+ * Returns null if open, or a human-readable rejection reason if locked/invalid.
+ */
+export function getPredictionLockReason(
+  match: MatchSummary,
+  currentInningsBalls: BallEvent[],
+  innings: 1 | 2,
+  over: number
+): string | null {
+  if (over < 1 || over > match.oversPerInnings) {
+    return `Over must be between 1 and ${match.oversPerInnings}`;
+  }
+  if (match.status === 'completed') {
+    return 'Current match cycle is completed; predictions open on the next ball';
+  }
+  if (innings < match.currentInnings) {
+    return `Innings ${innings} has already ended`;
+  }
+  if (match.status === 'innings_break' && innings === 1) {
+    return 'Innings 1 has ended; predict for innings 2';
+  }
+  if (innings === match.currentInnings && currentInningsBalls.some((b) => b.over >= over)) {
+    return `Over ${over} has already started and is locked`;
+  }
+  return null;
+}
+
+/**
+ * Aggregates scored prediction rows into a deterministically ranked leaderboard.
+ */
+export function rankLeaderboardRows(
+  rows: Array<{ userId: string; name: string; points: number | null; scored: boolean }>
+): LeaderboardEntry[] {
+  const byUser = new Map<
+    string,
+    { userId: string; name: string; totalPoints: number; predictionsCount: number; exactHits: number }
+  >();
+
+  for (const row of rows) {
+    const entry = byUser.get(row.userId) ?? {
+      userId: row.userId,
+      name: row.name,
+      totalPoints: 0,
+      predictionsCount: 0,
+      exactHits: 0,
+    };
+    entry.predictionsCount += 1;
+    if (row.scored && row.points !== null) {
+      entry.totalPoints += row.points;
+      if (row.points === 10) entry.exactHits += 1;
+    }
+    byUser.set(row.userId, entry);
+  }
+
+  return Array.from(byUser.values())
+    .sort(
+      (a, b) =>
+        b.totalPoints - a.totalPoints ||
+        b.exactHits - a.exactHits ||
+        a.predictionsCount - b.predictionsCount ||
+        a.name.localeCompare(b.name)
+    )
+    .map((entry, idx) => ({
+      rank: idx + 1,
+      ...entry,
+    }));
 }

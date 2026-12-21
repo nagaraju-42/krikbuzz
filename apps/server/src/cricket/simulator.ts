@@ -374,6 +374,34 @@ export class MatchSimulator {
       const refreshedMatch = (await this.store.getMatch(matchId))!;
       this.hub.broadcastBall(savedBall, refreshedMatch.scoreboard);
 
+      // Score predictions as soon as the 6th legal ball finishes the over, OR if the innings ended early.
+      const overFinished = (isLegal && legalBallsAfter % 6 === 0) || inningsEnded;
+      if (overFinished) {
+        const actualOverRuns = [...inningsBalls, savedBall]
+          .filter((b) => b.over === over)
+          .reduce((sum, b) => sum + b.runs, 0);
+
+        const scoredCount = await this.store.scoreOverPredictions({
+          matchId,
+          cycle: match.currentCycle,
+          innings: match.currentInnings,
+          over,
+          actualRuns: actualOverRuns,
+        });
+
+        if (scoredCount > 0) {
+          const leaderboard = await this.store.getLeaderboard(matchId);
+          this.hub.broadcastRaw(matchId, {
+            type: 'leaderboard',
+            matchId,
+            innings: match.currentInnings,
+            over,
+            actualRuns: actualOverRuns,
+            leaderboard,
+          });
+        }
+      }
+
       return { ball: savedBall, scoreboard: refreshedMatch.scoreboard };
     });
   }

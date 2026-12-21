@@ -73,6 +73,29 @@ export interface MatchSummary {
   scoreboard: ScoreboardSnapshot;
 }
 
+export interface PredictionRecord {
+  id: string;
+  matchId: string;
+  cycle: number;
+  userId: string;
+  innings: 1 | 2;
+  over: number;
+  bucket: PredictionBucket;
+  actualRuns: number | null;
+  points: number | null;
+  scored: boolean;
+  createdAt: string;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  name: string;
+  totalPoints: number;
+  predictionsCount: number;
+  exactHits: number;
+}
+
 export type WsOutgoingMessage =
   | {
       type: 'ball';
@@ -86,6 +109,14 @@ export type WsOutgoingMessage =
       seq: number;
       matchId: string;
       commentary: string;
+    }
+  | {
+      type: 'leaderboard';
+      matchId: string;
+      innings: 1 | 2;
+      over: number;
+      actualRuns: number;
+      leaderboard: LeaderboardEntry[];
     }
   | {
       type: 'match_state';

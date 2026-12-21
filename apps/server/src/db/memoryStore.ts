@@ -1,7 +1,25 @@
 import crypto from 'node:crypto';
-import { computeScoreboardFromBalls, type BallEvent, type MatchSummary, type PublicUser, type UserRole } from '@krikbuzz/shared';
+import {
+  computeScoreboardFromBalls,
+  getPredictionLockReason,
+  rankLeaderboardRows,
+  scorePredictionBucket,
+  type BallEvent,
+  type LeaderboardEntry,
+  type MatchSummary,
+  type PredictionRecord,
+  type PublicUser,
+  type UserRole,
+} from '@krikbuzz/shared';
 import { HttpError } from '../errors.js';
-import type { AppendBallInput, AuthResult, DataStore, MatchUpdatePatch, SeedMatchInput } from './store.js';
+import type {
+  AppendBallInput,
+  AuthResult,
+  CreatePredictionInput,
+  DataStore,
+  MatchUpdatePatch,
+  SeedMatchInput,
+} from './store.js';
 
 interface StoredUser extends PublicUser {
   passwordHash: string;
@@ -32,6 +50,7 @@ export class MemoryStore implements DataStore {
   private readonly usersById = new Map<string, StoredUser>();
   private readonly matches = new Map<string, StoredMatch>();
   private readonly ballsByMatch = new Map<string, BallEvent[]>();
+  private readonly predictionsByMatch = new Map<string, PredictionRecord[]>();
   private readonly jwtSecret = crypto.randomBytes(32).toString('hex');
 
   private hashPassword(password: string): string {
@@ -242,5 +261,93 @@ export class MemoryStore implements DataStore {
     if (patch.targetRuns !== undefined) match.targetRuns = patch.targetRuns;
 
     return this.toSummary(match);
+  }
+
+  async createPrediction(input: CreatePredictionInput): Promise<PredictionRecord> {
+    const match = await this.getMatch(input.matchId);
+    if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
+
+    const inningsBalls =
+      input.innings === match.currentInnings ? await this.getCurrentInningsBalls(input.matchId) : [];
+    const lockReason = getPredictionLockReason(match, inningsBalls, input.innings, input.over);
+    if (lockReason) {
+      throw new HttpError(409, lockReason);
+    }
+
+    const list = this.predictionsByMatch.get(input.matchId) ?? [];
+    const duplicate = list.find(
+      (p) =>
+        p.cycle === match.currentCycle &&
+        p.userId === input.userId &&
+        p.innings === input.innings &&
+        p.over === input.over
+    );
+    if (duplicate) {
+      throw new HttpError(409, 'Prediction already submitted for this over');
+    }
+
+    const record: PredictionRecord = {
+      id: crypto.randomUUID(),
+      matchId: input.matchId,
+      cycle: match.currentCycle,
+      userId: input.userId,
+      innings: input.innings,
+      over: input.over,
+      bucket: input.bucket,
+      actualRuns: null,
+      points: null,
+      scored: false,
+      createdAt: new Date().toISOString(),
+    };
+    list.push(record);
+    this.predictionsByMatch.set(input.matchId, list);
+    return record;
+  }
+
+  async getUserPredictions(matchId: string, userId: string): Promise<PredictionRecord[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+    const list = this.predictionsByMatch.get(matchId) ?? [];
+    return list.filter((p) => p.cycle === match.currentCycle && p.userId === userId);
+  }
+
+  async scoreOverPredictions(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    over: number;
+    actualRuns: number;
+  }): Promise<number> {
+    const list = this.predictionsByMatch.get(input.matchId) ?? [];
+    let count = 0;
+
+    for (const pred of list) {
+      if (
+        !pred.scored &&
+        pred.cycle === input.cycle &&
+        pred.innings === input.innings &&
+        pred.over === input.over
+      ) {
+        pred.actualRuns = input.actualRuns;
+        pred.points = scorePredictionBucket(pred.bucket, input.actualRuns);
+        pred.scored = true;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
+    if (!this.matches.has(matchId)) {
+      throw new HttpError(404, `Match '${matchId}' not found`);
+    }
+    const list = this.predictionsByMatch.get(matchId) ?? [];
+    const rows = list.map((p) => ({
+      userId: p.userId,
+      name: this.usersById.get(p.userId)?.name || 'Fan',
+      points: p.points,
+      scored: p.scored,
+    }));
+    return rankLeaderboardRows(rows);
   }
 }

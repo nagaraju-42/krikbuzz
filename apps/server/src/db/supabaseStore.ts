@@ -2,15 +2,28 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { jwtVerify } from 'jose';
 import {
   computeScoreboardFromBalls,
+  getPredictionLockReason,
+  rankLeaderboardRows,
+  scorePredictionBucket,
   type BallEvent,
   type ExtraType,
+  type LeaderboardEntry,
   type MatchSummary,
+  type PredictionBucket,
+  type PredictionRecord,
   type PublicUser,
   type UserRole,
 } from '@krikbuzz/shared';
 import type { AppConfig } from '../config/env.js';
 import { HttpError } from '../errors.js';
-import type { AppendBallInput, AuthResult, DataStore, MatchUpdatePatch, SeedMatchInput } from './store.js';
+import type {
+  AppendBallInput,
+  AuthResult,
+  CreatePredictionInput,
+  DataStore,
+  MatchUpdatePatch,
+  SeedMatchInput,
+} from './store.js';
 
 interface DbMatchRow {
   id: string;
@@ -441,4 +454,151 @@ export class SupabaseStore implements DataStore {
     }
     return this.toMatchSummary(data as DbMatchRow);
   }
+
+  async createPrediction(input: CreatePredictionInput): Promise<PredictionRecord> {
+    const match = await this.getMatch(input.matchId);
+    if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
+
+    const inningsBalls =
+      input.innings === match.currentInnings ? await this.getCurrentInningsBalls(input.matchId) : [];
+    const lockReason = getPredictionLockReason(match, inningsBalls, input.innings, input.over);
+    if (lockReason) {
+      throw new HttpError(409, lockReason);
+    }
+
+    const { data, error } = await this.admin
+      .from('predictions')
+      .insert({
+        match_id: input.matchId,
+        cycle: match.currentCycle,
+        user_id: input.userId,
+        innings: input.innings,
+        over_number: input.over,
+        bucket: input.bucket,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        throw new HttpError(409, 'Prediction already submitted for this over');
+      }
+      throw new HttpError(500, `Failed to save prediction: ${error.message}`);
+    }
+
+    return mapPredictionRow(data as DbPredictionRow);
+  }
+
+  async getUserPredictions(matchId: string, userId: string): Promise<PredictionRecord[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('predictions')
+      .select('*')
+      .eq('match_id', matchId)
+      .eq('cycle', match.currentCycle)
+      .eq('user_id', userId)
+      .order('innings', { ascending: true })
+      .order('over_number', { ascending: true });
+
+    if (error) throw new HttpError(500, `Failed to load predictions: ${error.message}`);
+    return ((data ?? []) as DbPredictionRow[]).map(mapPredictionRow);
+  }
+
+  async scoreOverPredictions(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    over: number;
+    actualRuns: number;
+  }): Promise<number> {
+    const { data: unscored, error } = await this.admin
+      .from('predictions')
+      .select('id, bucket')
+      .eq('match_id', input.matchId)
+      .eq('cycle', input.cycle)
+      .eq('innings', input.innings)
+      .eq('over_number', input.over)
+      .eq('scored', false);
+
+    if (error) throw new HttpError(500, `Failed to load predictions for scoring: ${error.message}`);
+    if (!unscored || unscored.length === 0) return 0;
+
+    // Group by the 3 possible buckets so at most 3 batch updates execute per completed over.
+    const bucketsPresent = new Set(unscored.map((r) => r.bucket as PredictionBucket));
+    await Promise.all(
+      Array.from(bucketsPresent).map(async (bucket) => {
+        const points = scorePredictionBucket(bucket, input.actualRuns);
+        const { error: updErr } = await this.admin
+          .from('predictions')
+          .update({ actual_runs: input.actualRuns, points, scored: true })
+          .eq('match_id', input.matchId)
+          .eq('cycle', input.cycle)
+          .eq('innings', input.innings)
+          .eq('over_number', input.over)
+          .eq('bucket', bucket)
+          .eq('scored', false);
+
+        if (updErr) throw new HttpError(500, `Failed to score predictions: ${updErr.message}`);
+      })
+    );
+
+    return unscored.length;
+  }
+
+  async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('predictions')
+      .select('user_id, points, scored, profiles(name)')
+      .eq('match_id', matchId);
+
+    if (error) throw new HttpError(500, `Failed to load leaderboard: ${error.message}`);
+
+    const rows = (data ?? []).map((row: Record<string, unknown>) => {
+      const profileRel = row.profiles as { name?: string } | Array<{ name?: string }> | null;
+      const name = Array.isArray(profileRel) ? profileRel[0]?.name : profileRel?.name;
+      return {
+        userId: String(row.user_id),
+        name: name || 'Fan',
+        points: row.points === null || row.points === undefined ? null : Number(row.points),
+        scored: Boolean(row.scored),
+      };
+    });
+
+    return rankLeaderboardRows(rows);
+  }
+}
+
+interface DbPredictionRow {
+  id: string;
+  match_id: string;
+  cycle: number;
+  user_id: string;
+  innings: 1 | 2;
+  over_number: number;
+  bucket: PredictionBucket;
+  actual_runs: number | null;
+  points: number | null;
+  scored: boolean;
+  created_at: string;
+}
+
+function mapPredictionRow(row: DbPredictionRow): PredictionRecord {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    cycle: Number(row.cycle),
+    userId: row.user_id,
+    innings: row.innings,
+    over: Number(row.over_number),
+    bucket: row.bucket,
+    actualRuns: row.actual_runs === null ? null : Number(row.actual_runs),
+    points: row.points === null ? null : Number(row.points),
+    scored: Boolean(row.scored),
+    createdAt: row.created_at,
+  };
 }

@@ -1,4 +1,14 @@
-import type { BallEvent, ExtraType, MatchStatus, MatchSummary, PublicUser, UserRole } from '@krikbuzz/shared';
+import type {
+  BallEvent,
+  ExtraType,
+  LeaderboardEntry,
+  MatchStatus,
+  MatchSummary,
+  PredictionBucket,
+  PredictionRecord,
+  PublicUser,
+  UserRole,
+} from '@krikbuzz/shared';
 
 export interface AuthResult {
   token: string;
@@ -44,6 +54,14 @@ export interface SeedMatchInput {
   oversPerInnings: number;
 }
 
+export interface CreatePredictionInput {
+  matchId: string;
+  userId: string;
+  innings: 1 | 2;
+  over: number;
+  bucket: PredictionBucket;
+}
+
 export interface DataStore {
   readonly kind: 'supabase' | 'memory';
   signup(input: { email: string; password: string; name: string }): Promise<AuthResult>;
@@ -58,4 +76,15 @@ export interface DataStore {
   getCurrentInningsBalls(matchId: string): Promise<BallEvent[]>;
   appendBall(input: AppendBallInput): Promise<BallEvent>;
   updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary>;
+
+  createPrediction(input: CreatePredictionInput): Promise<PredictionRecord>;
+  getUserPredictions(matchId: string, userId: string): Promise<PredictionRecord[]>;
+  scoreOverPredictions(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    over: number;
+    actualRuns: number;
+  }): Promise<number>;
+  getLeaderboard(matchId: string): Promise<LeaderboardEntry[]>;
 }

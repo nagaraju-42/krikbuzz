@@ -14,13 +14,11 @@ interface ClientSession {
 }
 
 /**
- * Native WebSocket hub mounted strictly at `/ws?matchId=<id>&since=<seq>`.
+ * Native WebSocket hub mounted at `/ws?matchId=<id>&since=<seq>`.
  *
- * Walkthrough note — why we buffer during replay:
- * While fetching missed balls asynchronously from Supabase Postgres, a live ball
- * can be emitted at the same moment. Attaching the socket to the room first in
- * `replaying` mode queues any concurrent live balls, drains DB history in seq
- * order, deduplicates via `lastSentSeq`, and flips to `live` mode with zero gaps.
+ * We attach the socket in `replaying` state before reading missed balls from the DB
+ * so any live delivery emitted mid-query gets queued and drained in seq order
+ * right after DB history, avoiding both gaps and duplicate frames.
  */
 export class MatchWsHub {
   private readonly wss: WebSocketServer;

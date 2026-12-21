@@ -1,55 +1,74 @@
 # Krikbuzz Live
 
-A real-time, mobile-first cricket match centre with live WebSocket ball fan-out, guaranteed reconnect replay, over predictions, AI commentary, moderated fan chat, and grounded match Q&A.
+A real-time cricket match centre built with TypeScript, Node.js (`Express` + native `ws`), Supabase, and React. It streams ball-by-ball updates for an always-running `demo` T20 match, catches reconnecting clients up from their last seen ball without skipping a delivery, and adds over predictions, fan chat, and AI match features.
 
-## Build Roadmap (5-Day Progress)
+## Feature status
 
-- [x] **Day 1 (21 Dec):** Monorepo setup, Supabase PostgreSQL schema & RLS (`001_init.sql`), Supabase Auth (`fan`/`admin` roles), T20 `demo` simulator, native `/ws?matchId=<id>&since=<seq>` hub with ordered replay, and Day 1 unit & 50-client contract tests.
-- [ ] **Day 2 (22 Dec):** Over-by-over predictions (`0-5`, `6-10`, `11+`), live leaderboard, rate-limited fan chat, and Redis Pub/Sub multi-instance scaling (`G1`).
-- [ ] **Day 3 (23 Dec):** OpenRouter AI integration — non-blocking ball commentary, SQL/TS-grounded "Ask the match" with strict refusal guardrails, HTTP 422 chat moderation, and 3-highlight AI innings summary (`G2`).
-- [ ] **Day 4 (24 Dec):** Mobile-first React + Tailwind UI, accessible scoreboard, ball feed, prediction cards, chat, Ask-the-Match, and Admin panel.
-- [ ] **Day 5 (25 Dec):** Bonus features (Web Push wicket alerts, Offline PWA scorecard, Voice Ask-the-Match), Render deployment + `ARCHITECTURE.md` + final audit.
+- [x] **Auth & roles:** Supabase Auth signup/login with Bearer JWT checks and server-side `fan` / `admin` roles
+- [x] **Live scoreboard & ball feed:** Sequenced deliveries (`seq`), legal-ball-only overs (wides/no-balls add runs without advancing overs), run rate, and looping `demo` T20 match
+- [x] **WebSocket hub & replay:** Native `/ws?matchId=<id>&since=<seq>` fan-out and ordered reconnect catch-up
+- [x] **Predictions & scoring core:** Over-locking before ball 1, one prediction per fan per over, automatic `10 / 3 / 0` scoring on over completion (REST endpoints next)
+- [ ] **Predictions API, fan chat & Redis scaling:** Prediction/leaderboard routes, chat rate limit (5 msgs / 10s), and Redis Pub/Sub across instances
+- [ ] **AI features (OpenRouter):** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, chat moderation (`422`), and innings highlights
+- [ ] **Frontend & extras:** Mobile-first React UI, offline PWA scorecard, push wicket alerts, and voice Q&A
 
-## Setup (Day 1)
+## Setup
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy environment variables:
-   ```bash
-   cp .env.example .env
-   ```
-3. In your Supabase SQL Editor, run `supabase/migrations/001_init.sql`.
-4. Seed demo match & test users (or start the server directly, which auto-ensures them):
-   ```bash
-   npm run seed
-   ```
-5. Run Day 1 tests & build:
-   ```bash
-   npm run build
-   npm test
-   ```
-6. Start the API + `/ws` server:
-   ```bash
-   npm run dev:server
-   ```
+### 1. Prerequisites
+- Node.js 20+ (tested on Node 22)
+- A Supabase project
 
-## Test Logins (Configured via `.env` / Seed)
+### 2. Environment variables
+Copy `.env.example` to `.env` and fill in your Supabase keys:
 
-- **Admin:** `admin@krikbuzz.live` / `Admin@Krikbuzz123` (or your `.env` `SEED_ADMIN_*` values)
-- **Fan:** `fan@krikbuzz.live` / `Fan@Krikbuzz123` (or your `.env` `SEED_FAN_*` values)
+```bash
+cp .env.example .env
+```
 
-## Implemented Contract (Day 1)
+Check [.env.example](.env.example) for all variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, plus simulator settings).
 
-- `GET /api/health` → `{ "status": "ok" }`
-- `POST /api/auth/signup` `{ email, password, name }` → `{ token, user }` (enforces `fan`)
-- `POST /api/auth/login` `{ email, password }` → `{ token, user }`
+### 3. Database schema & seed
+Run the SQL in `supabase/migrations/001_init.sql` inside your Supabase SQL Editor, then install packages and seed the `demo` match + test users:
+
+```bash
+npm install
+npm run seed
+```
+
+### 4. Run tests and start the server
+Unit and contract tests run against an in-memory store so they don't touch your live database:
+
+```bash
+npm run build
+npm test
+npm run dev:server
+```
+
+## Test logins
+
+Seeded via `npm run seed` (values can be changed in `.env`):
+
+| Role  | Email               | Password          |
+| ----- | ------------------- | ----------------- |
+| Admin | `admin@krikbuzz.live` | `Admin@Krikbuzz123` |
+| Fan   | `fan@krikbuzz.live`   | `Fan@Krikbuzz123`   |
+
+## Current API & WebSocket routes
+
+- `GET /api/health` -> `{ "status": "ok" }`
+- `POST /api/auth/signup` `{ email, password, name }` -> `{ token, user }` (always assigns `fan`)
+- `POST /api/auth/login` `{ email, password }` -> `{ token, user }`
 - `GET /api/matches`
-- `GET /api/matches/:id/balls?since=<seq>` → `{ balls: [...] }`
-- `WS /ws?matchId=<id>&since=<seq>` → `{ type: "ball", seq, ... }` (ordered replay + live fan-out)
-- `POST /api/matches/:id/simulate` (Admin only)
+- `GET /api/matches/:id/balls?since=<seq>` -> `{ balls: [...] }`
+- `POST /api/matches/:id/simulate` (admin only)
+- `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 
-## AI Usage Log
+## AI usage log
 
-- **Day 1 (21 Dec):** Used AI assistant to co-design the monorepo structure, draft the initial Supabase SQL schema + atomic `append_ball` RPC, and scaffold the Day 1 server + Vitest contract suite. Manually reviewed and verified legal-vs-illegal ball math (wides/no-balls), monotonic `seq` continuity across T20 loop resets, and the WebSocket replay buffer-and-drain race condition guard.
+I used an AI coding assistant as a pair programmer while building this project—mainly for scaffolding the TypeScript workspace setup, drafting the initial SQL tables/RPC, and writing repetitive test cases.
+
+Things I verified and debugged directly:
+- Caught an issue where wides and no-balls could unlock or miscount overs, and added explicit `isLegal` tracking plus over-lock checks even when an over opens with a wide.
+- Kept `balls.seq` strictly increasing across `demo` match resets using a `cycle` counter so reconnecting clients with `?since=<seq>` never break when a match loops.
+- Fixed two real timing bugs in `MatchWsHub` found by my WebSocket tests: buffering live balls during async DB replay, and flushing the `101` handshake so fast loopback clients don't drop initial replayed frames.
+- Fixed a `.env` path resolution issue in `apps/server/src/config/env.ts` when running npm workspace scripts from `apps/server`.
