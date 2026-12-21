@@ -1,5 +1,6 @@
 import type {
   BallEvent,
+  ChatMessage,
   ExtraType,
   LeaderboardEntry,
   MatchStatus,
@@ -87,4 +88,12 @@ export interface DataStore {
     actualRuns: number;
   }): Promise<number>;
   getLeaderboard(matchId: string): Promise<LeaderboardEntry[]>;
+
+  createChatMessage(input: {
+    matchId: string;
+    userId: string;
+    userName: string;
+    text: string;
+  }): Promise<ChatMessage>;
+  getChatMessages(matchId: string, limit?: number): Promise<ChatMessage[]>;
 }

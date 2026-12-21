@@ -8,8 +8,8 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Live scoreboard & ball feed:** Sequenced deliveries (`seq`), legal-ball-only overs (wides/no-balls add runs without advancing overs), run rate, and looping `demo` T20 match
 - [x] **WebSocket hub & replay:** Native `/ws?matchId=<id>&since=<seq>` fan-out and ordered reconnect catch-up
 - [x] **Predictions & leaderboard:** Over-locking before ball 1, one prediction per fan per over, `10 / 3 / 0` scoring, and live leaderboard endpoints
-- [ ] **Fan chat & Redis scaling:** Chat rate limit (5 msgs / 10s), realtime chat broadcast, and Redis Pub/Sub across instances
-- [ ] **AI features (OpenRouter):** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, chat moderation (`422`), and innings highlights
+- [x] **Fan chat & moderation baseline:** Realtime match chat, 5 messages / 10 seconds rate limiter (`429`), and baseline abuse block (`422`)
+- [ ] **Redis scaling & OpenRouter AI:** Multi-instance Pub/Sub (`G1`), live AI commentary, grounded "Ask the match" Q&A, AI chat moderation, and innings highlights (`G2`)
 - [ ] **Frontend & extras:** Mobile-first React UI, offline PWA scorecard, push wicket alerts, and voice Q&A
 
 ## Setup
@@ -62,6 +62,7 @@ Seeded via `npm run seed` (values can be changed in `.env`):
 - `GET /api/matches/:id/balls?since=<seq>` -> `{ balls: [...] }`
 - `POST /api/matches/:id/predictions` `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`)
 - `GET /api/matches/:id/leaderboard`
+- `GET /api/matches/:id/chat` & `POST /api/matches/:id/chat` `{ text }` (5 msgs / 10s limit)
 - `POST /api/matches/:id/simulate` (admin only)
 - `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 

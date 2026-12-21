@@ -16,7 +16,7 @@ export function createExpressApp(store: DataStore, hub: MatchWsHub, simulator: M
 
   app.use('/api/health', createHealthRouter(store, hub));
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api/matches', createMatchesRouter(store, simulator));
+  app.use('/api/matches', createMatchesRouter(store, simulator, hub));
 
   app.use((_req, _res, next) => {
     next(new HttpError(404, 'Endpoint not found'));

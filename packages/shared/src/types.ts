@@ -96,6 +96,15 @@ export interface LeaderboardEntry {
   exactHits: number;
 }
 
+export interface ChatMessage {
+  id: string;
+  matchId: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: string;
+}
+
 export type WsOutgoingMessage =
   | {
       type: 'ball';
@@ -117,6 +126,11 @@ export type WsOutgoingMessage =
       over: number;
       actualRuns: number;
       leaderboard: LeaderboardEntry[];
+    }
+  | {
+      type: 'chat';
+      matchId: string;
+      message: ChatMessage;
     }
   | {
       type: 'match_state';

@@ -1,17 +1,21 @@
 import { Router } from 'express';
-import { predictionSchema, simulateSchema } from '@krikbuzz/shared';
+import { chatSchema, predictionSchema, simulateSchema } from '@krikbuzz/shared';
+import { moderateChatMessage } from '../ai/moderator.js';
 import type { MatchSimulator } from '../cricket/simulator.js';
 import type { DataStore } from '../db/store.js';
 import { HttpError } from '../errors.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import { SlidingWindowRateLimiter } from '../middleware/rateLimit.js';
+import type { MatchWsHub } from '../ws/hub.js';
 
 function getMatchId(raw: string | string[] | undefined): string {
   return Array.isArray(raw) ? raw[0] ?? '' : raw ?? '';
 }
 
-export function createMatchesRouter(store: DataStore, simulator: MatchSimulator): Router {
+export function createMatchesRouter(store: DataStore, simulator: MatchSimulator, hub: MatchWsHub): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(store);
+  const chatRateLimiter = new SlidingWindowRateLimiter(5, 10_000);
 
   router.get('/', async (_req, res, next) => {
     try {
@@ -85,6 +89,48 @@ export function createMatchesRouter(store: DataStore, simulator: MatchSimulator)
       const matchId = getMatchId(req.params.id);
       const leaderboard = await store.getLeaderboard(matchId);
       res.json({ leaderboard });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/chat', async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const messages = await store.getChatMessages(matchId);
+      res.json({ messages });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/chat', requireAuth, async (req, res, next) => {
+    try {
+      const parsed = chatSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid chat message');
+      }
+
+      const matchId = getMatchId(req.params.id);
+      const match = await store.getMatch(matchId);
+      if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+      chatRateLimiter.consume(`${matchId}:${req.user!.id}`);
+
+      const moderation = await moderateChatMessage(parsed.data.text);
+      if (!moderation.allowed) {
+        throw new HttpError(422, moderation.reason || 'Message blocked by moderation');
+      }
+
+      const message = await store.createChatMessage({
+        matchId,
+        userId: req.user!.id,
+        userName: req.user!.name,
+        text: parsed.data.text,
+      });
+
+      hub.broadcastRaw(matchId, { type: 'chat', matchId, message });
+      res.status(201).json({ message });
     } catch (err) {
       next(err);
     }

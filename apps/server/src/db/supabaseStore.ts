@@ -6,6 +6,7 @@ import {
   rankLeaderboardRows,
   scorePredictionBucket,
   type BallEvent,
+  type ChatMessage,
   type ExtraType,
   type LeaderboardEntry,
   type MatchSummary,
@@ -571,6 +572,67 @@ export class SupabaseStore implements DataStore {
 
     return rankLeaderboardRows(rows);
   }
+
+  async createChatMessage(input: {
+    matchId: string;
+    userId: string;
+    userName: string;
+    text: string;
+  }): Promise<ChatMessage> {
+    const match = await this.getMatch(input.matchId);
+    if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('chat_messages')
+      .insert({
+        match_id: input.matchId,
+        user_id: input.userId,
+        user_name: input.userName,
+        text: input.text,
+      })
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new HttpError(500, `Failed to save chat message: ${error?.message}`);
+    }
+    return mapChatRow(data as DbChatRow);
+  }
+
+  async getChatMessages(matchId: string, limit = 50): Promise<ChatMessage[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const { data, error } = await this.admin
+      .from('chat_messages')
+      .select('*')
+      .eq('match_id', matchId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error) throw new HttpError(500, `Failed to load chat messages: ${error.message}`);
+    return ((data ?? []) as DbChatRow[]).map(mapChatRow).reverse();
+  }
+}
+
+interface DbChatRow {
+  id: string;
+  match_id: string;
+  user_id: string;
+  user_name: string;
+  text: string;
+  created_at: string;
+}
+
+function mapChatRow(row: DbChatRow): ChatMessage {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    userId: row.user_id,
+    userName: row.user_name,
+    text: row.text,
+    createdAt: row.created_at,
+  };
 }
 
 interface DbPredictionRow {

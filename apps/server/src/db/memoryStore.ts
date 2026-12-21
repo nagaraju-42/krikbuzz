@@ -5,6 +5,7 @@ import {
   rankLeaderboardRows,
   scorePredictionBucket,
   type BallEvent,
+  type ChatMessage,
   type LeaderboardEntry,
   type MatchSummary,
   type PredictionRecord,
@@ -51,6 +52,7 @@ export class MemoryStore implements DataStore {
   private readonly matches = new Map<string, StoredMatch>();
   private readonly ballsByMatch = new Map<string, BallEvent[]>();
   private readonly predictionsByMatch = new Map<string, PredictionRecord[]>();
+  private readonly chatByMatch = new Map<string, ChatMessage[]>();
   private readonly jwtSecret = crypto.randomBytes(32).toString('hex');
 
   private hashPassword(password: string): string {
@@ -349,5 +351,36 @@ export class MemoryStore implements DataStore {
       scored: p.scored,
     }));
     return rankLeaderboardRows(rows);
+  }
+
+  async createChatMessage(input: {
+    matchId: string;
+    userId: string;
+    userName: string;
+    text: string;
+  }): Promise<ChatMessage> {
+    if (!this.matches.has(input.matchId)) {
+      throw new HttpError(404, `Match '${input.matchId}' not found`);
+    }
+    const msg: ChatMessage = {
+      id: crypto.randomUUID(),
+      matchId: input.matchId,
+      userId: input.userId,
+      userName: input.userName,
+      text: input.text,
+      createdAt: new Date().toISOString(),
+    };
+    const list = this.chatByMatch.get(input.matchId) ?? [];
+    list.push(msg);
+    this.chatByMatch.set(input.matchId, list);
+    return msg;
+  }
+
+  async getChatMessages(matchId: string, limit = 50): Promise<ChatMessage[]> {
+    if (!this.matches.has(matchId)) {
+      throw new HttpError(404, `Match '${matchId}' not found`);
+    }
+    const list = this.chatByMatch.get(matchId) ?? [];
+    return list.slice(-limit);
   }
 }
