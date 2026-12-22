@@ -2,6 +2,7 @@ import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { BallEvent, ScoreboardSnapshot, WsOutgoingMessage } from '@krikbuzz/shared';
 import type { DataStore } from '../db/store.js';
+import { LocalPubSub, type PubSubBus } from './pubsub.js';
 
 interface ClientSession {
   ws: WebSocket;
@@ -24,12 +25,27 @@ export class MatchWsHub {
   private readonly wss: WebSocketServer;
   private readonly rooms = new Map<string, Set<ClientSession>>();
   private readonly heartbeatTimer: NodeJS.Timeout;
+  private readonly bus: PubSubBus;
+  public readonly instanceId: string;
 
   constructor(
     httpServer: HttpServer,
-    private readonly store: DataStore
+    private readonly store: DataStore,
+    options?: { bus?: PubSubBus; instanceId?: string }
   ) {
+    this.bus = options?.bus ?? new LocalPubSub();
+    this.instanceId = options?.instanceId ?? `hub-${process.pid}`;
     this.wss = new WebSocketServer({ noServer: true });
+
+    void this.bus.subscribe((envelope) => {
+      // Ignore our own published events; local clients already received them directly.
+      if (envelope.sourceInstanceId === this.instanceId) return;
+      if (envelope.message.type === 'ball') {
+        this.deliverLocalBall(envelope.message.ball, envelope.message.scoreboard);
+      } else {
+        this.deliverLocalRaw(envelope.matchId, envelope.message);
+      }
+    });
 
     httpServer.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url || '/', 'http://localhost');
@@ -91,6 +107,7 @@ export class MatchWsHub {
       this.rooms.set(matchId, room);
     }
     room.add(session);
+    this.bus.setLocalActive(true);
 
     ws.on('pong', () => {
       session.isAlive = true;
@@ -183,6 +200,34 @@ export class MatchWsHub {
   }
 
   broadcastBall(ball: BallEvent, scoreboard: ScoreboardSnapshot): void {
+    this.deliverLocalBall(ball, scoreboard);
+    void this.bus
+      .publish({
+        sourceInstanceId: this.instanceId,
+        matchId: ball.matchId,
+        message: {
+          type: 'ball',
+          seq: ball.seq,
+          matchId: ball.matchId,
+          ball,
+          scoreboard,
+        },
+      })
+      .catch((err) => console.error('[ws-hub] pubsub ball publish failed:', err));
+  }
+
+  broadcastRaw(matchId: string, msg: WsOutgoingMessage): void {
+    this.deliverLocalRaw(matchId, msg);
+    void this.bus
+      .publish({
+        sourceInstanceId: this.instanceId,
+        matchId,
+        message: msg,
+      })
+      .catch((err) => console.error('[ws-hub] pubsub event publish failed:', err));
+  }
+
+  private deliverLocalBall(ball: BallEvent, scoreboard: ScoreboardSnapshot): void {
     const room = this.rooms.get(ball.matchId);
     if (!room || room.size === 0) return;
 
@@ -204,7 +249,7 @@ export class MatchWsHub {
     }
   }
 
-  broadcastRaw(matchId: string, msg: WsOutgoingMessage): void {
+  private deliverLocalRaw(matchId: string, msg: WsOutgoingMessage): void {
     const room = this.rooms.get(matchId);
     if (!room || room.size === 0) return;
 
@@ -216,6 +261,10 @@ export class MatchWsHub {
         this.removeSession(session);
       }
     }
+  }
+
+  getPubSubKind(): string {
+    return this.bus.kind;
   }
 
   getClientCount(matchId?: string): number {
@@ -249,9 +298,10 @@ export class MatchWsHub {
     if (room.size === 0) {
       this.rooms.delete(session.matchId);
     }
+    this.bus.setLocalActive(this.getClientCount() > 0);
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     clearInterval(this.heartbeatTimer);
     for (const room of this.rooms.values()) {
       for (const session of room) {
@@ -259,7 +309,8 @@ export class MatchWsHub {
       }
     }
     this.rooms.clear();
-    return new Promise((resolve) => {
+    await this.bus.close();
+    await new Promise<void>((resolve) => {
       this.wss.close(() => resolve());
     });
   }

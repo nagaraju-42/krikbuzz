@@ -10,6 +10,7 @@ dotenv.config();
 export interface AppConfig {
   port: number;
   nodeEnv: string;
+  instanceId: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
   supabaseServiceRoleKey: string;
@@ -23,12 +24,17 @@ export interface AppConfig {
   demoSimulatorEnabled: boolean;
   demoBallIntervalMs: number;
   demoOversPerInnings: number;
+  redisUrl: string;
+  redisForcePublish: boolean;
+  geminiApiKey: string;
+  geminiModel: string;
 }
 
 export function loadConfig(): AppConfig {
   return {
     port: Number(process.env.PORT || 3001),
     nodeEnv: process.env.NODE_ENV || 'development',
+    instanceId: process.env.INSTANCE_ID || `hub-${process.pid}`,
     supabaseUrl: process.env.SUPABASE_URL || '',
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
@@ -42,6 +48,10 @@ export function loadConfig(): AppConfig {
     demoSimulatorEnabled: process.env.DEMO_SIMULATOR_ENABLED !== 'false',
     demoBallIntervalMs: Math.max(500, Number(process.env.DEMO_BALL_INTERVAL_MS || 2500)),
     demoOversPerInnings: Math.max(1, Number(process.env.DEMO_OVERS_PER_INNINGS || 20)),
+    redisUrl: process.env.REDIS_URL || '',
+    redisForcePublish: process.env.REDIS_FORCE_PUBLISH === 'true',
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   };
 }
 

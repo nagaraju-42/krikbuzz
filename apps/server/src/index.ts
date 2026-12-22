@@ -8,6 +8,7 @@ import { SupabaseStore } from './db/supabaseStore.js';
 import { MatchSimulator } from './cricket/simulator.js';
 import { createExpressApp } from './app.js';
 import { MatchWsHub } from './ws/hub.js';
+import { LocalPubSub, RedisPubSubBus, type PubSubBus } from './ws/pubsub.js';
 
 export interface ServerRuntime {
   httpServer: http.Server;
@@ -19,13 +20,19 @@ export interface ServerRuntime {
 
 export async function createServerRuntime(options?: {
   store?: DataStore;
+  bus?: PubSubBus;
+  instanceId?: string;
   startDemoLoop?: boolean;
   ballIntervalMs?: number;
   oversPerInnings?: number;
 }): Promise<ServerRuntime> {
   const cfg = loadConfig();
+  const instanceId = options?.instanceId ?? cfg.instanceId;
   const store: DataStore =
     options?.store ?? (hasSupabaseConfig(cfg) ? new SupabaseStore(cfg) : new MemoryStore());
+  const bus: PubSubBus =
+    options?.bus ??
+    (cfg.redisUrl ? new RedisPubSubBus(cfg.redisUrl, instanceId, cfg.redisForcePublish) : new LocalPubSub());
 
   if (store.kind === 'memory' && !options?.store) {
     console.warn('[boot] SUPABASE_* env vars not set — running with in-memory store (dev/test mode)');
@@ -59,7 +66,7 @@ export async function createServerRuntime(options?: {
     expressHandler?.(req, res);
   });
 
-  const hub = new MatchWsHub(httpServer, store);
+  const hub = new MatchWsHub(httpServer, store, { bus, instanceId });
   const simulator = new MatchSimulator(
     store,
     hub,

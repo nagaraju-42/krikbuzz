@@ -14,6 +14,8 @@ export function createHealthRouter(store: DataStore, hub: MatchWsHub): Router {
     res.json({
       status: 'ok',
       store: store.kind,
+      instanceId: hub.instanceId,
+      pubsub: hub.getPubSubKind(),
       wsClients: hub.getClientCount(),
       timestamp: new Date().toISOString(),
     });
