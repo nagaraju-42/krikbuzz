@@ -1,0 +1,256 @@
+import { useEffect, useState } from 'react';
+import { Bot, ClipboardList, MessageSquare, Radio, Trophy } from 'lucide-react';
+import { AdminPanel } from './components/AdminPanel';
+import { AskMatchPanel } from './components/AskMatchPanel';
+import { AuthModal } from './components/AuthModal';
+import { FanChatPanel } from './components/FanChatPanel';
+import { LiveFeedPanel } from './components/LiveFeedPanel';
+import { PredictionsPanel } from './components/PredictionsPanel';
+import { ScorecardPanel } from './components/ScorecardPanel';
+import { ScoreboardHero } from './components/ScoreboardHero';
+import { useMatchSocket } from './hooks/useMatchSocket';
+import { loadSavedSession, saveSession, type AuthSession } from './lib/api';
+
+type MobileTab = 'feed' | 'predict' | 'chat' | 'ask' | 'scorecard';
+type SideTab = 'predict' | 'chat' | 'ask';
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return isDesktop;
+}
+
+export function App() {
+  const matchId = 'demo';
+  const isDesktop = useIsDesktop();
+  const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
+  const [authOpen, setAuthOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('feed');
+  const [sideTab, setSideTab] = useState<SideTab>('predict');
+  const [leftTab, setLeftTab] = useState<'feed' | 'scorecard'>('feed');
+
+  const {
+    match,
+    scoreboard,
+    balls,
+    stats,
+    leaderboard,
+    chatMessages,
+    summaries,
+    wsStatus,
+    lastSeq,
+    loading,
+    error,
+    simulatedOffline,
+    toggleSimulatedOffline,
+    refreshNow,
+  } = useMatchSocket(matchId);
+
+  const handleLoginSuccess = (nextSession: AuthSession) => {
+    setSession(nextSession);
+    saveSession(nextSession);
+  };
+
+  const handleLogout = () => {
+    setSession(null);
+    saveSession(null);
+  };
+
+  return (
+    <div className="min-h-screen text-slate-900 pb-20 lg:pb-10">
+      <ScoreboardHero
+        match={match}
+        scoreboard={scoreboard}
+        balls={balls}
+        wsStatus={wsStatus}
+        lastSeq={lastSeq}
+        user={session?.user ?? null}
+        simulatedOffline={simulatedOffline}
+        onToggleOffline={toggleSimulatedOffline}
+        onOpenAuth={() => setAuthOpen(true)}
+        onLogout={handleLogout}
+      />
+
+      <main className="mx-auto max-w-6xl px-3 py-5 sm:px-6 space-y-5">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-medium text-rose-800 shadow-xs"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={refreshNow}
+              className="rounded-lg bg-rose-600 px-3 py-1 text-white font-bold hover:bg-rose-700"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {session?.user.role === 'admin' && (
+          <AdminPanel matchId={matchId} token={session.token} />
+        )}
+
+        {isDesktop ? (
+          <div className="grid grid-cols-12 gap-6">
+            <div className="col-span-7 space-y-3.5">
+              <div className="inline-flex gap-1 rounded-2xl bg-slate-200/75 p-1" role="tablist" aria-label="Match view">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === 'feed'}
+                  onClick={() => setLeftTab('feed')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                    leftTab === 'feed'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Radio className="h-3.5 w-3.5 text-emerald-600" /> Ball-by-Ball
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === 'scorecard'}
+                  onClick={() => setLeftTab('scorecard')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                    leftTab === 'scorecard'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ClipboardList className="h-3.5 w-3.5 text-emerald-600" /> Scorecard
+                </button>
+              </div>
+
+              {leftTab === 'feed' ? (
+                <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />
+              ) : (
+                <ScorecardPanel stats={stats} loading={loading} />
+              )}
+            </div>
+
+            <div className="col-span-5 space-y-3.5">
+              <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/75 p-1" role="tablist" aria-label="Fan features">
+                {[
+                  { id: 'predict' as const, label: 'Predict', icon: Trophy },
+                  { id: 'chat' as const, label: 'Chat', icon: MessageSquare },
+                  { id: 'ask' as const, label: 'Ask AI', icon: Bot },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={sideTab === tab.id}
+                      onClick={() => setSideTab(tab.id)}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                        sideTab === tab.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 text-emerald-600" /> {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {sideTab === 'predict' && (
+                <PredictionsPanel
+                  matchId={matchId}
+                  scoreboard={scoreboard}
+                  leaderboard={leaderboard}
+                  token={session?.token ?? null}
+                  user={session?.user ?? null}
+                  onRequireAuth={() => setAuthOpen(true)}
+                />
+              )}
+              {sideTab === 'chat' && (
+                <FanChatPanel
+                  matchId={matchId}
+                  messages={chatMessages}
+                  token={session?.token ?? null}
+                  user={session?.user ?? null}
+                  onRequireAuth={() => setAuthOpen(true)}
+                />
+              )}
+              {sideTab === 'ask' && <AskMatchPanel matchId={matchId} />}
+            </div>
+          </div>
+        ) : (
+          <div>
+            {mobileTab === 'feed' && <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />}
+            {mobileTab === 'scorecard' && <ScorecardPanel stats={stats} loading={loading} />}
+            {mobileTab === 'predict' && (
+              <PredictionsPanel
+                matchId={matchId}
+                scoreboard={scoreboard}
+                leaderboard={leaderboard}
+                token={session?.token ?? null}
+                user={session?.user ?? null}
+                onRequireAuth={() => setAuthOpen(true)}
+              />
+            )}
+            {mobileTab === 'chat' && (
+              <FanChatPanel
+                matchId={matchId}
+                messages={chatMessages}
+                token={session?.token ?? null}
+                user={session?.user ?? null}
+                onRequireAuth={() => setAuthOpen(true)}
+              />
+            )}
+            {mobileTab === 'ask' && <AskMatchPanel matchId={matchId} />}
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <nav
+        aria-label="Mobile sections"
+        className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden shadow-[0_-4px_16px_rgba(0,0,0,0.04)]"
+      >
+        <div className="grid grid-cols-5">
+          {[
+            { id: 'feed' as const, label: 'Live', icon: Radio },
+            { id: 'scorecard' as const, label: 'Stats', icon: ClipboardList },
+            { id: 'predict' as const, label: 'Predict', icon: Trophy },
+            { id: 'chat' as const, label: 'Chat', icon: MessageSquare },
+            { id: 'ask' as const, label: 'Ask AI', icon: Bot },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = mobileTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMobileTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition ${
+                  active ? 'text-emerald-700' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onSuccess={handleLoginSuccess} />
+    </div>
+  );
+}

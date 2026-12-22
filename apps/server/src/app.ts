@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import type { LlmProvider } from './ai/geminiClient.js';
@@ -9,6 +12,9 @@ import { createHealthRouter } from './routes/health.js';
 import { createMatchesRouter } from './routes/matches.js';
 import type { MatchWsHub } from './ws/hub.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIST_DIR = path.resolve(__dirname, '../../web/dist');
+
 export function createExpressApp(
   store: DataStore,
   hub: MatchWsHub,
@@ -16,31 +22,29 @@ export function createExpressApp(
   llm: LlmProvider
 ) {
   const app = express();
+  const hasWebBundle = fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'));
 
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/', (_req, res) => {
-    res.json({
-      service: 'Krikbuzz Live API & WebSocket Hub',
-      status: 'ok',
-      note: 'Web frontend (apps/web) will be served here once built.',
-      tryLinks: [
-        '/api/health',
-        '/api/health/details',
-        '/api/matches',
-        '/api/matches/demo/balls?since=0',
-        '/api/matches/demo/stats',
-        '/api/matches/demo/leaderboard',
-        '/api/matches/demo/chat',
-      ],
-      wsEndpoint: '/ws?matchId=demo&since=0',
-    });
-  });
-
   app.use('/api/health', createHealthRouter(store, hub));
   app.use('/api/auth', createAuthRouter(store));
   app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm));
+
+  if (hasWebBundle) {
+    app.use(express.static(WEB_DIST_DIR));
+    app.get(/^\/(?!api\/|ws$).*/, (_req, res) => {
+      res.sendFile(path.join(WEB_DIST_DIR, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.json({
+        service: 'Krikbuzz Live API & WebSocket Hub',
+        status: 'ok',
+        note: 'Web frontend (apps/web) bundle not found yet; run npm run build to generate apps/web/dist.',
+      });
+    });
+  }
 
   app.use((_req, _res, next) => {
     next(new HttpError(404, 'Endpoint not found'));

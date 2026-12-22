@@ -8,7 +8,8 @@
   ],
   "scripts": {
     "dev:server": "npm run dev --workspace=@krikbuzz/server",
-    "build": "npm run build --workspace=@krikbuzz/shared && npm run build --workspace=@krikbuzz/server",
+    "dev:web": "npm run dev --workspace=@krikbuzz/web",
+    "build": "npm run build --workspace=@krikbuzz/shared && npm run build --workspace=@krikbuzz/web && npm run build --workspace=@krikbuzz/server",
     "test": "npm run test --workspace=@krikbuzz/server",
     "seed": "npm run seed --workspace=@krikbuzz/server"
   },
