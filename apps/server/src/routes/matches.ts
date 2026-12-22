@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { chatSchema, predictionSchema, simulateSchema } from '@krikbuzz/shared';
+import { askSchema, chatSchema, predictionSchema, simulateSchema } from '@krikbuzz/shared';
+import { askTheMatch } from '../ai/askMatch.js';
+import type { LlmProvider } from '../ai/geminiClient.js';
+import { buildGroundedMatchFacts } from '../ai/matchStats.js';
 import { moderateChatMessage } from '../ai/moderator.js';
 import type { MatchSimulator } from '../cricket/simulator.js';
 import type { DataStore } from '../db/store.js';
@@ -12,7 +15,12 @@ function getMatchId(raw: string | string[] | undefined): string {
   return Array.isArray(raw) ? raw[0] ?? '' : raw ?? '';
 }
 
-export function createMatchesRouter(store: DataStore, simulator: MatchSimulator, hub: MatchWsHub): Router {
+export function createMatchesRouter(
+  store: DataStore,
+  simulator: MatchSimulator,
+  hub: MatchWsHub,
+  llm: LlmProvider
+): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(store);
   const chatRateLimiter = new SlidingWindowRateLimiter(5, 10_000);
@@ -117,7 +125,7 @@ export function createMatchesRouter(store: DataStore, simulator: MatchSimulator,
 
       chatRateLimiter.consume(`${matchId}:${req.user!.id}`);
 
-      const moderation = await moderateChatMessage(parsed.data.text);
+      const moderation = await moderateChatMessage(parsed.data.text, llm);
       if (!moderation.allowed) {
         throw new HttpError(422, moderation.reason || 'Message blocked by moderation');
       }
@@ -131,6 +139,44 @@ export function createMatchesRouter(store: DataStore, simulator: MatchSimulator,
 
       hub.broadcastRaw(matchId, { type: 'chat', matchId, message });
       res.status(201).json({ message });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/ask', async (req, res, next) => {
+    try {
+      const parsed = askSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid question');
+      }
+
+      const matchId = getMatchId(req.params.id);
+      const answer = await askTheMatch(store, llm, matchId, parsed.data.question);
+      res.json({ answer });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/summary', async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const summaries = await store.getInningsSummaries(matchId);
+      res.json({ summaries });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/stats', async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const match = await store.getMatch(matchId);
+      if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+      const cycleBalls = await store.getCycleBalls(matchId, match.currentCycle);
+      const stats = buildGroundedMatchFacts(match, cycleBalls);
+      res.json({ stats });
     } catch (err) {
       next(err);
     }

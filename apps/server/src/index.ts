@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hasSupabaseConfig, loadConfig } from './config/env.js';
+import { GeminiClient, NoopLlmProvider, type LlmProvider } from './ai/geminiClient.js';
 import { MemoryStore } from './db/memoryStore.js';
 import type { DataStore } from './db/store.js';
 import { SupabaseStore } from './db/supabaseStore.js';
@@ -15,12 +16,14 @@ export interface ServerRuntime {
   store: DataStore;
   hub: MatchWsHub;
   simulator: MatchSimulator;
+  llm: LlmProvider;
   close(): Promise<void>;
 }
 
 export async function createServerRuntime(options?: {
   store?: DataStore;
   bus?: PubSubBus;
+  llm?: LlmProvider;
   instanceId?: string;
   startDemoLoop?: boolean;
   ballIntervalMs?: number;
@@ -30,6 +33,9 @@ export async function createServerRuntime(options?: {
   const instanceId = options?.instanceId ?? cfg.instanceId;
   const store: DataStore =
     options?.store ?? (hasSupabaseConfig(cfg) ? new SupabaseStore(cfg) : new MemoryStore());
+  const llm: LlmProvider =
+    options?.llm ??
+    (cfg.geminiApiKey ? new GeminiClient(cfg.geminiApiKey, cfg.geminiModel) : new NoopLlmProvider());
   const bus: PubSubBus =
     options?.bus ??
     (cfg.redisUrl ? new RedisPubSubBus(cfg.redisUrl, instanceId, cfg.redisForcePublish) : new LocalPubSub());
@@ -70,9 +76,10 @@ export async function createServerRuntime(options?: {
   const simulator = new MatchSimulator(
     store,
     hub,
-    options?.ballIntervalMs ?? cfg.demoBallIntervalMs
+    options?.ballIntervalMs ?? cfg.demoBallIntervalMs,
+    llm
   );
-  const app = createExpressApp(store, hub, simulator);
+  const app = createExpressApp(store, hub, simulator, llm);
   expressHandler = app;
 
   if (options?.startDemoLoop ?? cfg.demoSimulatorEnabled) {
@@ -84,6 +91,7 @@ export async function createServerRuntime(options?: {
     store,
     hub,
     simulator,
+    llm,
     async close() {
       simulator.stop();
       await hub.close();

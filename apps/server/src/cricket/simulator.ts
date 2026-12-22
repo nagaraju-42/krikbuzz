@@ -8,6 +8,8 @@ import {
 } from '@krikbuzz/shared';
 import type { DataStore } from '../db/store.js';
 import type { MatchWsHub } from '../ws/hub.js';
+import { enrichBallCommentaryAsync, generateInningsSummaryAsync } from '../ai/commentary.js';
+import { NoopLlmProvider, type LlmProvider } from '../ai/geminiClient.js';
 
 export interface SimulateOverrides {
   runs?: number;
@@ -214,7 +216,8 @@ export class MatchSimulator {
   constructor(
     private readonly store: DataStore,
     private readonly hub: MatchWsHub,
-    private readonly intervalMs: number
+    private readonly intervalMs: number,
+    private readonly llm: LlmProvider = new NoopLlmProvider()
   ) {}
 
   startDemoLoop(matchId = 'demo'): void {
@@ -373,6 +376,25 @@ export class MatchSimulator {
 
       const refreshedMatch = (await this.store.getMatch(matchId))!;
       this.hub.broadcastBall(savedBall, refreshedMatch.scoreboard);
+
+      // Fire-and-forget AI commentary enrichment so the live <1s feed never waits on an LLM.
+      void enrichBallCommentaryAsync({
+        ball: savedBall,
+        store: this.store,
+        hub: this.hub,
+        llm: this.llm,
+      }).catch((err) => console.error('[ai-commentary] async error:', err));
+
+      if (inningsEnded) {
+        void generateInningsSummaryAsync({
+          match: refreshedMatch,
+          cycle: match.currentCycle,
+          innings: match.currentInnings,
+          store: this.store,
+          hub: this.hub,
+          llm: this.llm,
+        }).catch((err) => console.error('[ai-summary] async error:', err));
+      }
 
       // Score predictions as soon as the 6th legal ball finishes the over, OR if the innings ended early.
       const overFinished = (isLegal && legalBallsAfter % 6 === 0) || inningsEnded;

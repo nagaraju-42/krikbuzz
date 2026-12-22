@@ -10,7 +10,7 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Predictions & leaderboard:** Over-locking before ball 1, one prediction per fan per over, `10 / 3 / 0` scoring, and live leaderboard endpoints
 - [x] **Fan chat & moderation baseline:** Realtime match chat, 5 messages / 10 seconds rate limiter (`429`), and baseline abuse block (`422`)
 - [x] **Multi-instance WebSocket scaling (`G1`):** Redis Pub/Sub adapter (`ioredis`) and 2-worker cluster proxy (`npm run start:cluster --workspace=@krikbuzz/server`)
-- [ ] **Gemini AI features:** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, AI chat moderation, and innings highlights (`G2`)
+- [x] **Gemini AI features:** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, AI chat moderation (`422`), and 3-highlight innings summaries (`G2`)
 - [ ] **Frontend & extras:** Mobile-first React UI, offline PWA scorecard, push wicket alerts, and voice Q&A
 
 ## Setup
@@ -63,7 +63,9 @@ Seeded via `npm run seed` (values can be changed in `.env`):
 - `GET /api/matches/:id/balls?since=<seq>` -> `{ balls: [...] }`
 - `POST /api/matches/:id/predictions` `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`)
 - `GET /api/matches/:id/leaderboard`
-- `GET /api/matches/:id/chat` & `POST /api/matches/:id/chat` `{ text }` (5 msgs / 10s limit)
+- `GET /api/matches/:id/chat` & `POST /api/matches/:id/chat` `{ text }` (5 msgs / 10s limit + moderation)
+- `POST /api/matches/:id/ask` `{ question }` -> `{ answer }`
+- `GET /api/matches/:id/summary` & `GET /api/matches/:id/stats`
 - `POST /api/matches/:id/simulate` (admin only)
 - `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 
