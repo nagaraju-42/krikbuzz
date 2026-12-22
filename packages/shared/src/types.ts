@@ -105,6 +105,16 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export interface InningsSummaryRecord {
+  id: string;
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  summary: string;
+  highlights: string[];
+  createdAt: string;
+}
+
 export type WsOutgoingMessage =
   | {
       type: 'ball';
@@ -131,6 +141,11 @@ export type WsOutgoingMessage =
       type: 'chat';
       matchId: string;
       message: ChatMessage;
+    }
+  | {
+      type: 'innings_summary';
+      matchId: string;
+      summary: InningsSummaryRecord;
     }
   | {
       type: 'match_state';

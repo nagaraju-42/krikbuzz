@@ -8,6 +8,7 @@ import {
   type BallEvent,
   type ChatMessage,
   type ExtraType,
+  type InningsSummaryRecord,
   type LeaderboardEntry,
   type MatchSummary,
   type PredictionBucket,
@@ -405,6 +406,28 @@ export class SupabaseStore implements DataStore {
     return ((data ?? []) as DbBallRow[]).map(mapBallRow);
   }
 
+  async getCycleBalls(matchId: string, cycle?: number): Promise<BallEvent[]> {
+    const { data: match, error: mErr } = await this.admin
+      .from('matches')
+      .select('current_cycle')
+      .eq('id', matchId)
+      .maybeSingle();
+
+    if (mErr) throw new HttpError(500, mErr.message);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const targetCycle = cycle ?? Number(match.current_cycle);
+    const { data, error } = await this.admin
+      .from('balls')
+      .select('*')
+      .eq('match_id', matchId)
+      .eq('cycle', targetCycle)
+      .order('seq', { ascending: true });
+
+    if (error) throw new HttpError(500, `Failed to load cycle balls: ${error.message}`);
+    return ((data ?? []) as DbBallRow[]).map(mapBallRow);
+  }
+
   async appendBall(input: AppendBallInput): Promise<BallEvent> {
     const { data, error } = await this.admin.rpc('append_ball', {
       p_match_id: input.matchId,
@@ -432,6 +455,18 @@ export class SupabaseStore implements DataStore {
       throw new HttpError(500, `Failed to append ball: ${error?.message}`);
     }
     return mapBallRow(data as DbBallRow);
+  }
+
+  async updateBallCommentary(matchId: string, seq: number, commentary: string): Promise<void> {
+    const { error } = await this.admin
+      .from('balls')
+      .update({ commentary })
+      .eq('match_id', matchId)
+      .eq('seq', seq);
+
+    if (error) {
+      console.error('[supabase] failed to update ball commentary:', error.message);
+    }
   }
 
   async updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary> {
@@ -613,6 +648,72 @@ export class SupabaseStore implements DataStore {
     if (error) throw new HttpError(500, `Failed to load chat messages: ${error.message}`);
     return ((data ?? []) as DbChatRow[]).map(mapChatRow).reverse();
   }
+
+  async saveInningsSummary(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    summary: string;
+    highlights: string[];
+  }): Promise<InningsSummaryRecord> {
+    const { data, error } = await this.admin
+      .from('innings_summaries')
+      .upsert(
+        {
+          match_id: input.matchId,
+          cycle: input.cycle,
+          innings: input.innings,
+          summary: input.summary,
+          highlights: input.highlights,
+        },
+        { onConflict: 'match_id,cycle,innings' }
+      )
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new HttpError(500, `Failed to save innings summary: ${error?.message}`);
+    }
+    return mapSummaryRow(data as DbSummaryRow);
+  }
+
+  async getInningsSummaries(matchId: string, cycle?: number): Promise<InningsSummaryRecord[]> {
+    const match = await this.getMatch(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+
+    const targetCycle = cycle ?? match.currentCycle;
+    const { data, error } = await this.admin
+      .from('innings_summaries')
+      .select('*')
+      .eq('match_id', matchId)
+      .eq('cycle', targetCycle)
+      .order('innings', { ascending: true });
+
+    if (error) throw new HttpError(500, `Failed to load innings summaries: ${error.message}`);
+    return ((data ?? []) as DbSummaryRow[]).map(mapSummaryRow);
+  }
+}
+
+interface DbSummaryRow {
+  id: string;
+  match_id: string;
+  cycle: number;
+  innings: 1 | 2;
+  summary: string;
+  highlights: string[];
+  created_at: string;
+}
+
+function mapSummaryRow(row: DbSummaryRow): InningsSummaryRecord {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    cycle: Number(row.cycle),
+    innings: row.innings,
+    summary: row.summary,
+    highlights: Array.isArray(row.highlights) ? row.highlights : [],
+    createdAt: row.created_at,
+  };
 }
 
 interface DbChatRow {

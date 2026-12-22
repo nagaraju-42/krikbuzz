@@ -6,6 +6,7 @@ import {
   scorePredictionBucket,
   type BallEvent,
   type ChatMessage,
+  type InningsSummaryRecord,
   type LeaderboardEntry,
   type MatchSummary,
   type PredictionRecord,
@@ -53,6 +54,7 @@ export class MemoryStore implements DataStore {
   private readonly ballsByMatch = new Map<string, BallEvent[]>();
   private readonly predictionsByMatch = new Map<string, PredictionRecord[]>();
   private readonly chatByMatch = new Map<string, ChatMessage[]>();
+  private readonly summariesByMatch = new Map<string, InningsSummaryRecord[]>();
   private readonly jwtSecret = crypto.randomBytes(32).toString('hex');
 
   private hashPassword(password: string): string {
@@ -234,6 +236,14 @@ export class MemoryStore implements DataStore {
     return balls.filter((b) => b.cycle === match.currentCycle && b.innings === match.currentInnings);
   }
 
+  async getCycleBalls(matchId: string, cycle?: number): Promise<BallEvent[]> {
+    const match = this.matches.get(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+    const targetCycle = cycle ?? match.currentCycle;
+    const balls = this.ballsByMatch.get(matchId) ?? [];
+    return balls.filter((b) => b.cycle === targetCycle);
+  }
+
   async appendBall(input: AppendBallInput): Promise<BallEvent> {
     const match = this.matches.get(input.matchId);
     if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
@@ -249,6 +259,13 @@ export class MemoryStore implements DataStore {
     list.push(ball);
     this.ballsByMatch.set(input.matchId, list);
     return ball;
+  }
+
+  async updateBallCommentary(matchId: string, seq: number, commentary: string): Promise<void> {
+    const list = this.ballsByMatch.get(matchId);
+    if (!list) return;
+    const found = list.find((b) => b.seq === seq);
+    if (found) found.commentary = commentary;
   }
 
   async updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary> {
@@ -382,5 +399,42 @@ export class MemoryStore implements DataStore {
     }
     const list = this.chatByMatch.get(matchId) ?? [];
     return list.slice(-limit);
+  }
+
+  async saveInningsSummary(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    summary: string;
+    highlights: string[];
+  }): Promise<InningsSummaryRecord> {
+    const list = this.summariesByMatch.get(input.matchId) ?? [];
+    const existing = list.find((s) => s.cycle === input.cycle && s.innings === input.innings);
+    if (existing) {
+      existing.summary = input.summary;
+      existing.highlights = input.highlights;
+      return existing;
+    }
+
+    const record: InningsSummaryRecord = {
+      id: crypto.randomUUID(),
+      matchId: input.matchId,
+      cycle: input.cycle,
+      innings: input.innings,
+      summary: input.summary,
+      highlights: input.highlights,
+      createdAt: new Date().toISOString(),
+    };
+    list.push(record);
+    this.summariesByMatch.set(input.matchId, list);
+    return record;
+  }
+
+  async getInningsSummaries(matchId: string, cycle?: number): Promise<InningsSummaryRecord[]> {
+    const match = this.matches.get(matchId);
+    if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
+    const targetCycle = cycle ?? match.currentCycle;
+    const list = this.summariesByMatch.get(matchId) ?? [];
+    return list.filter((s) => s.cycle === targetCycle).sort((a, b) => a.innings - b.innings);
   }
 }

@@ -2,6 +2,7 @@ import type {
   BallEvent,
   ChatMessage,
   ExtraType,
+  InningsSummaryRecord,
   LeaderboardEntry,
   MatchStatus,
   MatchSummary,
@@ -75,7 +76,9 @@ export interface DataStore {
   getMatch(matchId: string): Promise<MatchSummary | null>;
   getBallsAfter(matchId: string, sinceSeq: number): Promise<BallEvent[]>;
   getCurrentInningsBalls(matchId: string): Promise<BallEvent[]>;
+  getCycleBalls(matchId: string, cycle?: number): Promise<BallEvent[]>;
   appendBall(input: AppendBallInput): Promise<BallEvent>;
+  updateBallCommentary(matchId: string, seq: number, commentary: string): Promise<void>;
   updateMatch(matchId: string, patch: MatchUpdatePatch): Promise<MatchSummary>;
 
   createPrediction(input: CreatePredictionInput): Promise<PredictionRecord>;
@@ -96,4 +99,13 @@ export interface DataStore {
     text: string;
   }): Promise<ChatMessage>;
   getChatMessages(matchId: string, limit?: number): Promise<ChatMessage[]>;
+
+  saveInningsSummary(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    summary: string;
+    highlights: string[];
+  }): Promise<InningsSummaryRecord>;
+  getInningsSummaries(matchId: string, cycle?: number): Promise<InningsSummaryRecord[]>;
 }
