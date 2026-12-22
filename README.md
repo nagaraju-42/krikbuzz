@@ -69,6 +69,10 @@ Seeded via `npm run seed` (values can be changed in `.env`):
 - `POST /api/matches/:id/simulate` (admin only)
 - `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 
+## Docs
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system diagram, Supabase data model, reconnect replay design, AI grounding guardrails, and 100k-fan scaling trade-offs
+
 ## AI usage log
 
 I used an AI coding assistant as a pair programmer while building this project—mainly for scaffolding the TypeScript workspace setup, drafting the initial SQL tables/RPC, and writing repetitive test cases.
@@ -78,3 +82,4 @@ Things I verified and debugged directly:
 - Kept `balls.seq` strictly increasing across `demo` match resets using a `cycle` counter so reconnecting clients with `?since=<seq>` never break when a match loops.
 - Fixed two real timing bugs in `MatchWsHub` found by my WebSocket tests: buffering live balls during async DB replay, and flushing the `101` handshake so fast loopback clients don't drop initial replayed frames.
 - Fixed a `.env` path resolution issue in `apps/server/src/config/env.ts` when running npm workspace scripts from `apps/server`.
+- Verified non-blocking commentary and numeric anti-hallucination guardrails using a delayed/rogue mock `LlmProvider` in `apps/server/tests/contract.ai.test.ts`.
