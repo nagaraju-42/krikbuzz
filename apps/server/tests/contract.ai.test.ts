@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider, LlmRequest } from '../src/ai/geminiClient.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
 import { createServerRuntime, type ServerRuntime } from '../src/index.js';
+import { MemoryPubSubCluster } from '../src/ws/pubsub.js';
 import { LocalPubSub } from '../src/ws/pubsub.js';
 
 class MockDelayedLlm implements LlmProvider {
@@ -201,6 +202,98 @@ describe('AI Features Contract: Grounding, Non-Blocking Commentary, Moderation &
     const summaryApi = await request(baseUrl).get('/api/matches/demo/summary');
     expect(summaryApi.status).toBe(200);
     expect(summaryApi.body.summaries[0].highlights).toHaveLength(3);
+
+    ws.close();
+  });
+
+  it('rejects ungrounded numbers in refusals and G2 innings summaries, and runs commentary for remote-hub viewers', async () => {
+    const llm = new MockDelayedLlm(async (req) => {
+      if (req.systemPrompt.includes('Krikbuzz Live Match Analyst')) {
+        return JSON.stringify({
+          answerable: false,
+          answer: 'I cannot share his 999 career runs.',
+        });
+      }
+      if (req.systemPrompt.includes('Summarize this cricket innings')) {
+        return JSON.stringify({
+          summary: 'Mumbai Strikers posted 888 runs in an epic finish.',
+          highlights: ['Fake 777 runs record.', 'Two boundaries.', 'Solid over.'],
+        });
+      }
+      if (req.systemPrompt.includes('crisp cricket commentary line')) {
+        return '0.1: Clean clip into the leg side from R. Sharma.';
+      }
+      return null;
+    });
+
+    const bus = new MemoryPubSubCluster();
+    const sharedStore = new MemoryStore();
+
+    const hub1 = await createServerRuntime({
+      store: sharedStore,
+      bus: bus.createEndpoint('hub-1'),
+      llm,
+      instanceId: 'hub-1',
+      startDemoLoop: false,
+      oversPerInnings: 1,
+    });
+    const hub2 = await createServerRuntime({
+      store: sharedStore,
+      bus: bus.createEndpoint('hub-2'),
+      llm,
+      instanceId: 'hub-2',
+      startDemoLoop: false,
+      oversPerInnings: 1,
+    });
+    runtimes.push(hub1, hub2);
+
+    await Promise.all([
+      new Promise<void>((r) => hub1.httpServer.listen(0, '127.0.0.1', r)),
+      new Promise<void>((r) => hub2.httpServer.listen(0, '127.0.0.1', r)),
+    ]);
+
+    const p1 = (hub1.httpServer.address() as AddressInfo).port;
+    const p2 = (hub2.httpServer.address() as AddressInfo).port;
+    const admin = await request(`http://127.0.0.1:${p1}`)
+      .post('/api/auth/login')
+      .send({ email: 'admin@krikbuzz.live', password: 'Admin@Krikbuzz123' });
+
+    // Connect viewer ONLY to hub-2; hub-1 has 0 local sockets!
+    const ws = new WebSocket(`ws://127.0.0.1:${p2}/ws?matchId=demo`);
+    await new Promise<void>((r) => ws.once('open', r));
+
+    const commentarySeen = new Promise<string>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Expected remote-hub AI commentary')), 2500);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'commentary') {
+          clearTimeout(t);
+          resolve(msg.commentary);
+        }
+      });
+    });
+
+    for (let i = 0; i < 6; i++) {
+      await request(`http://127.0.0.1:${p1}`)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${admin.body.token}`)
+        .send({ runs: 1 });
+    }
+
+    expect(await commentarySeen).toContain('R. Sharma');
+
+    // Ungrounded refusal number '999' must be rejected and replaced safely.
+    const askRes = await request(`http://127.0.0.1:${p1}`)
+      .post('/api/matches/demo/ask')
+      .send({ question: 'What is R. Sharma jersey number?' });
+    expect(askRes.status).toBe(200);
+    expect(askRes.body.answer).not.toContain('999');
+
+    // Hallucinated G2 numbers '888'/'777' must fall back cleanly to DB facts ('6/0 in 1.0 overs').
+    const sumRes = await request(`http://127.0.0.1:${p1}`).get('/api/matches/demo/summary');
+    expect(sumRes.status).toBe(200);
+    expect(sumRes.body.summaries[0].summary).not.toContain('888');
+    expect(sumRes.body.summaries[0].summary).toContain('6/0');
 
     ws.close();
   });

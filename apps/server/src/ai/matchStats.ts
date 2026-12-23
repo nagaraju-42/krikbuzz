@@ -254,7 +254,10 @@ export function buildGroundedMatchFacts(match: MatchSummary, cycleBalls: BallEve
     [...allBatters].sort((a, b) => b.runs - a.runs || a.ballsFaced - b.ballsFaced)[0] ?? null;
   const overallBestBowler =
     [...allBowlers].sort(
-      (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded
+      (a, b) =>
+        b.wickets - a.wickets ||
+        a.runsConceded - b.runsConceded ||
+        b.legalBalls - a.legalBalls
     )[0] ?? null;
 
   const recentBalls = cycleBalls.slice(-6).map((b) => ({

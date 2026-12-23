@@ -512,11 +512,53 @@ export class SupabaseStore implements DataStore {
   }
 
   async createPrediction(input: CreatePredictionInput): Promise<PredictionRecord> {
-    const match = await this.getMatch(input.matchId);
-    if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
+    const { data: row, error: matchErr } = await this.admin
+      .from('matches')
+      .select('*')
+      .eq('id', input.matchId)
+      .maybeSingle();
 
-    const inningsBalls =
-      input.innings === match.currentInnings ? await this.getCurrentInningsBalls(input.matchId) : [];
+    if (matchErr) throw new HttpError(500, `Failed to load match: ${matchErr.message}`);
+    if (!row) throw new HttpError(404, `Match '${input.matchId}' not found`);
+
+    const matchRow = row as DbMatchRow;
+    const { data: ballRows, error: ballsErr } = await this.admin
+      .from('balls')
+      .select('*')
+      .eq('match_id', matchRow.id)
+      .eq('cycle', matchRow.current_cycle)
+      .eq('innings', matchRow.current_innings)
+      .order('seq', { ascending: true });
+
+    if (ballsErr) throw new HttpError(500, `Failed to load innings balls: ${ballsErr.message}`);
+    const currentInningsBalls = ((ballRows ?? []) as DbBallRow[]).map(mapBallRow);
+    const match: MatchSummary = {
+      id: matchRow.id,
+      title: matchRow.title,
+      teamA: matchRow.team_a,
+      teamB: matchRow.team_b,
+      status: matchRow.status,
+      oversPerInnings: Number(matchRow.overs_per_innings),
+      currentCycle: Number(matchRow.current_cycle),
+      currentInnings: matchRow.current_innings,
+      battingTeam: matchRow.batting_team,
+      bowlingTeam: matchRow.bowling_team,
+      targetRuns: matchRow.target_runs === null ? null : Number(matchRow.target_runs),
+      lastSeq: Number(matchRow.last_seq),
+      scoreboard: computeScoreboardFromBalls({
+        matchId: matchRow.id,
+        cycle: Number(matchRow.current_cycle),
+        innings: matchRow.current_innings,
+        battingTeam: matchRow.batting_team,
+        bowlingTeam: matchRow.bowling_team,
+        targetRuns: matchRow.target_runs === null ? null : Number(matchRow.target_runs),
+        oversPerInnings: Number(matchRow.overs_per_innings),
+        lastSeq: Number(matchRow.last_seq),
+        inningsBalls: currentInningsBalls,
+      }),
+    };
+
+    const inningsBalls = input.innings === match.currentInnings ? currentInningsBalls : [];
     const lockReason = getPredictionLockReason(match, inningsBalls, input.innings, input.over);
     if (lockReason) {
       throw new HttpError(409, lockReason);
@@ -604,17 +646,32 @@ export class SupabaseStore implements DataStore {
   }
 
   async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
-    const match = await this.getMatch(matchId);
+    const { data: match, error: mErr } = await this.admin
+      .from('matches')
+      .select('current_cycle')
+      .eq('id', matchId)
+      .maybeSingle();
+
+    if (mErr) throw new HttpError(500, `Failed to load match: ${mErr.message}`);
     if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
 
-    const { data, error } = await this.admin
-      .from('predictions')
-      .select('user_id, points, scored, profiles(name)')
-      .eq('match_id', matchId);
+    const pageSize = 1000;
+    const allRows: Array<Record<string, unknown>> = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await this.admin
+        .from('predictions')
+        .select('user_id, points, scored, profiles(name)')
+        .eq('match_id', matchId)
+        .eq('cycle', match.current_cycle)
+        .range(offset, offset + pageSize - 1);
 
-    if (error) throw new HttpError(500, `Failed to load leaderboard: ${error.message}`);
+      if (error) throw new HttpError(500, `Failed to load leaderboard: ${error.message}`);
+      const batch = (data ?? []) as Array<Record<string, unknown>>;
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
 
-    const rows = (data ?? []).map((row: Record<string, unknown>) => {
+    const rows = allRows.map((row) => {
       const profileRel = row.profiles as { name?: string } | Array<{ name?: string }> | null;
       const name = Array.isArray(profileRel) ? profileRel[0]?.name : profileRel?.name;
       return {

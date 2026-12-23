@@ -1,7 +1,7 @@
 import type { DataStore } from '../db/store.js';
 import { HttpError } from '../errors.js';
 import type { LlmProvider } from './geminiClient.js';
-import { buildGroundedMatchFacts, type GroundedMatchFacts } from './matchStats.js';
+import { buildGroundedMatchFacts, type GroundedMatchFacts, type InningsFacts } from './matchStats.js';
 
 const OUT_OF_SCOPE_PATTERNS: RegExp[] = [
   /\b(weather|rain|forecast|humidity|temperature|wind)\b/i,
@@ -15,7 +15,7 @@ function extractNumberTokens(text: string): string[] {
   return text.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
 }
 
-function collectAllowedNumbers(facts: GroundedMatchFacts): Set<string> {
+function collectAllowedNumbers(facts: GroundedMatchFacts | InningsFacts): Set<string> {
   const allowed = new Set<string>(['0', '1', '2', '3', '4', '6', '10', '20']);
   const serialized = JSON.stringify(facts);
   for (const num of extractNumberTokens(serialized)) {
@@ -28,7 +28,7 @@ function collectAllowedNumbers(facts: GroundedMatchFacts): Set<string> {
  * Prevents the model from slipping in made-up numbers (like career averages or fake scores).
  * Every numeric literal in the LLM output must exist in our DB-derived MatchFacts JSON.
  */
-export function passesNumericGroundingAudit(answer: string, facts: GroundedMatchFacts): boolean {
+export function passesNumericGroundingAudit(answer: string, facts: GroundedMatchFacts | InningsFacts): boolean {
   const allowed = collectAllowedNumbers(facts);
   const numbers = extractNumberTokens(answer);
   return numbers.every((n) => allowed.has(n));
@@ -69,10 +69,11 @@ export function answerFromFactsOnly(question: string, facts: GroundedMatchFacts)
   const allBatters = facts.innings.flatMap((i) => i.batters);
   const allBowlers = facts.innings.flatMap((i) => i.bowlers);
 
-  const matchedBatter = allBatters.find((b) => {
+  const matchedBatters = allBatters.filter((b) => {
     const parts = b.name.toLowerCase().split(/[\s.]+/).filter((p) => p.length >= 3);
     return q.includes(b.name.toLowerCase()) || parts.some((p) => q.includes(p));
   });
+  const exactBatter = matchedBatters.find((b) => q.includes(b.name.toLowerCase()));
   const matchedBowler = allBowlers.find((bw) => {
     const parts = bw.name.toLowerCase().split(/[\s.]+/).filter((p) => p.length >= 3);
     return q.includes(bw.name.toLowerCase()) || parts.some((p) => q.includes(p));
@@ -111,8 +112,14 @@ export function answerFromFactsOnly(question: string, facts: GroundedMatchFacts)
     return `Fall of wickets in innings ${currentInn.innings}: ${list}.`;
   }
 
-  if (matchedBatter && !/\b(bowler|bowl|economy|conceded)\b/.test(q)) {
-    return `${matchedBatter.name} (innings ${matchedBatter.innings}) has scored ${matchedBatter.runs} runs off ${matchedBatter.ballsFaced} balls (${matchedBatter.fours} fours, ${matchedBatter.sixes} sixes, SR ${matchedBatter.strikeRate})${matchedBatter.out ? ` — ${matchedBatter.dismissal}` : ' (not out)'}.`;
+  if (matchedBatters.length > 0 && !/\b(bowler|bowl|economy|conceded)\b/.test(q)) {
+    const targets = exactBatter ? [exactBatter] : matchedBatters;
+    return targets
+      .map(
+        (b) =>
+          `${b.name} (innings ${b.innings}) has scored ${b.runs} runs off ${b.ballsFaced} balls (${b.fours} fours, ${b.sixes} sixes, SR ${b.strikeRate})${b.out ? ` — ${b.dismissal}` : ' (not out)'}.`
+      )
+      .join(' ');
   }
 
   if (matchedBowler) {
@@ -168,9 +175,6 @@ export async function askTheMatch(
     if (raw) {
       const parsed = parseJsonResponse(raw);
       if (parsed?.answer) {
-        if (parsed.answerable === false) {
-          return parsed.answer;
-        }
         if (passesNumericGroundingAudit(parsed.answer, facts)) {
           return parsed.answer;
         }

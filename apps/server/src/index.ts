@@ -85,6 +85,11 @@ export async function createServerRuntime(options?: {
     10_000,
     bus.kind === 'redis' ? cfg.redisUrl : undefined
   );
+  const askLimiter = new SlidingWindowRateLimiter(
+    30,
+    60_000,
+    bus.kind === 'redis' ? cfg.redisUrl : undefined
+  );
   const simulator = new MatchSimulator(
     store,
     hub,
@@ -92,7 +97,7 @@ export async function createServerRuntime(options?: {
     llm,
     pushNotifier
   );
-  const app = createExpressApp(store, hub, simulator, llm, pushNotifier, chatLimiter);
+  const app = createExpressApp(store, hub, simulator, llm, pushNotifier, chatLimiter, askLimiter);
   expressHandler = app;
 
   if (options?.startDemoLoop ?? cfg.demoSimulatorEnabled) {
@@ -109,7 +114,7 @@ export async function createServerRuntime(options?: {
     async close() {
       simulator.stop();
       await hub.close();
-      await chatLimiter.close();
+      await Promise.all([chatLimiter.close(), askLimiter.close()]);
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },

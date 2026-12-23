@@ -1,6 +1,7 @@
 import type { BallEvent, InningsSummaryRecord, MatchSummary } from '@krikbuzz/shared';
 import type { DataStore } from '../db/store.js';
 import type { MatchWsHub } from '../ws/hub.js';
+import { passesNumericGroundingAudit } from './askMatch.js';
 import type { LlmProvider } from './geminiClient.js';
 import { buildGroundedMatchFacts, type InningsFacts } from './matchStats.js';
 
@@ -15,8 +16,8 @@ export async function enrichBallCommentaryAsync(params: {
   llm: LlmProvider;
 }): Promise<void> {
   const { ball, store, hub, llm } = params;
-  // Avoid burning free API quota when no viewers are watching the live feed.
-  if (!llm.enabled || hub.getClientCount(ball.matchId) === 0) {
+  // Generate commentary whenever any local or remote hub viewer is connected.
+  if (!llm.enabled || !hub.hasActiveViewers(ball.matchId)) {
     return;
   }
 
@@ -102,7 +103,7 @@ export async function generateInningsSummaryAsync(params: {
       temperature: 0.2,
       maxTokens: 240,
       jsonMode: true,
-      timeoutMs: 3000,
+      timeoutMs: 5000,
       systemPrompt:
         'Summarize this cricket innings using ONLY the provided INNINGS_JSON. ' +
         'Return JSON {"summary": string, "highlights": [string, string, string]} with exactly 3 concise highlights.',
@@ -114,10 +115,16 @@ export async function generateInningsSummaryAsync(params: {
         const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
         const parsed = JSON.parse(cleaned) as { summary?: string; highlights?: string[] };
         if (parsed.summary && Array.isArray(parsed.highlights) && parsed.highlights.length === 3) {
-          result = {
-            summary: parsed.summary,
-            highlights: parsed.highlights.map((h) => String(h)),
-          };
+          const candidateHighlights = parsed.highlights.map((h) => String(h));
+          const allGrounded =
+            passesNumericGroundingAudit(parsed.summary, innFacts) &&
+            candidateHighlights.every((h) => passesNumericGroundingAudit(h, innFacts));
+          if (allGrounded) {
+            result = {
+              summary: parsed.summary,
+              highlights: candidateHighlights,
+            };
+          }
         }
       } catch {
         // Fall back to deterministic grounded highlights.

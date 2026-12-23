@@ -359,10 +359,11 @@ export class MemoryStore implements DataStore {
   }
 
   async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
-    if (!this.matches.has(matchId)) {
+    const match = this.matches.get(matchId);
+    if (!match) {
       throw new HttpError(404, `Match '${matchId}' not found`);
     }
-    const list = this.predictionsByMatch.get(matchId) ?? [];
+    const list = (this.predictionsByMatch.get(matchId) ?? []).filter((p) => p.cycle === match.currentCycle);
     const rows = list.map((p) => ({
       userId: p.userId,
       name: this.usersById.get(p.userId)?.name || 'Fan',

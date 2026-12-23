@@ -23,7 +23,8 @@ export function createExpressApp(
   simulator: MatchSimulator,
   llm: LlmProvider,
   pushNotifier?: WicketPushNotifier,
-  chatLimiter?: SlidingWindowRateLimiter
+  chatLimiter?: SlidingWindowRateLimiter,
+  askLimiter?: SlidingWindowRateLimiter
 ) {
   const app = express();
   const hasWebBundle = fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'));
@@ -33,7 +34,7 @@ export function createExpressApp(
 
   app.use('/api/health', createHealthRouter(store, hub, llm));
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm, pushNotifier, chatLimiter));
+  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm, pushNotifier, chatLimiter, askLimiter));
 
   if (hasWebBundle) {
     app.get('/sw.js', (_req, res) => {

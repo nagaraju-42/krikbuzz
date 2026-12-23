@@ -28,11 +28,13 @@ export function createMatchesRouter(
   hub: MatchWsHub,
   llm: LlmProvider,
   pushNotifier?: WicketPushNotifier,
-  chatLimiter?: SlidingWindowRateLimiter
+  chatLimiter?: SlidingWindowRateLimiter,
+  askLimiter?: SlidingWindowRateLimiter
 ): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(store);
   const chatRateLimiter = chatLimiter ?? new SlidingWindowRateLimiter(5, 10_000);
+  const askRateLimiter = askLimiter ?? new SlidingWindowRateLimiter(30, 60_000);
 
   router.get('/', async (_req, res, next) => {
     try {
@@ -155,6 +157,9 @@ export function createMatchesRouter(
 
   router.post('/:id/ask', async (req, res, next) => {
     try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'anon';
+      await askRateLimiter.consumeAsync(`ask:${clientIp}`);
+
       const parsed = askSchema.safeParse(req.body);
       if (!parsed.success) {
         throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid question');
