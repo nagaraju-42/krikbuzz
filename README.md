@@ -15,7 +15,7 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Offline PWA scorecard (Bonus):** Web App Manifest, Service Worker app-shell/API caching, local scorecard snapshot, and automatic `?since=` catch-up on reconnect
 - [x] **Web Push wicket alerts (Bonus):** VAPID push subscriptions (`GET /push/public-key`, `POST /push/subscribe`), background Service Worker notifications, and stale-endpoint cleanup
 - [x] **Voice "Ask the match" (Bonus):** Web Speech API microphone input (`SpeechRecognition`) and optional spoken answer readback (`speechSynthesis`)
-- [ ] **Production deployment:** Render Blueprint, Dockerfile, and 50-client live verification script
+- [x] **Production deployment & load verification:** `Dockerfile`, `render.yaml` Blueprint, and 50-client live WebSocket `<1s` verifier (`scripts/load-test.mjs`)
 
 ## Setup
 
@@ -49,6 +49,19 @@ npm test
 npm run dev:server
 ```
 
+To verify 50 concurrent WebSocket clients (`<1s` fan-out + `?since=` replay) against a running local or deployed server:
+
+```bash
+node scripts/load-test.mjs http://127.0.0.1:3001
+```
+
+To deploy with Render Free (`render.yaml`) or Docker (`Dockerfile`), set your Supabase, Gemini, Redis (`REDIS_URL`), and optional VAPID (`npx web-push generate-vapid-keys`) keys and run:
+
+```bash
+npm run build
+npm run start:cluster --workspace=@krikbuzz/server
+```
+
 ## Test logins
 
 Seeded via `npm run seed` (values can be changed in `.env`):
@@ -70,6 +83,7 @@ Seeded via `npm run seed` (values can be changed in `.env`):
 - `GET /api/matches/:id/chat` & `POST /api/matches/:id/chat` `{ text }` (5 msgs / 10s limit + moderation)
 - `POST /api/matches/:id/ask` `{ question }` -> `{ answer }`
 - `GET /api/matches/:id/summary` & `GET /api/matches/:id/stats`
+- `GET /api/matches/:id/push/public-key` & `POST /api/matches/:id/push/subscribe` (Web Push wicket alerts)
 - `POST /api/matches/:id/simulate` (admin only)
 - `WS /ws?matchId=<id>&since=<seq>` -> streams `{ type: "ball", seq, ... }`
 

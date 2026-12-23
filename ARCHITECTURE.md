@@ -93,3 +93,11 @@ If 100,000 fans open the live match simultaneously, here is what fails in order 
 4. **LLM rate limits on chat moderation & Ask-the-Match:**
    - At 100k viewers, chat spikes and repeated `/ask` queries ("who is top scorer?") would instantly hit Gemini API RPM/RPD limits.
    - **Fix:** Normalize and cache `/ask` responses per `(matchId, lastSeq, normalizedQuestion)` in Redis, run fast local toxicity classification (`ONNX`/regex/Perspective) before escalating ambiguous chat messages to an LLM, and push moderation checks into a worker queue if needed.
+
+---
+
+## 7. Bonus Enhancements (Offline PWA, Push Wickets & Voice Q&A)
+
+- **Offline PWA Scorecard (`apps/web/public/sw.js` & `offlineCache.ts`):** Pre-caches the Vite shell, caches GET match/ball/stats/leaderboard responses network-first, persists the latest live snapshot in `localStorage`, and automatically resumes `/ws?since=<lastSeq>` once back online.
+- **Web Push Wicket Alerts (`apps/server/src/notifications/webPush.ts`):** Uses `web-push` with VAPID keys to dispatch background notifications strictly on wicket deliveries while pruning `404`/`410` revoked browser endpoints automatically.
+- **Voice "Ask the Match" (`AskMatchPanel.tsx`):** Pairs Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) with `speechSynthesis` so fans can ask match questions hands-free and hear strictly DB-grounded answers read aloud.

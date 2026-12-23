@@ -4,6 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config/env.js';
+import { createServerRuntime } from './index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,9 +13,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * behind a round-robin HTTP + WebSocket reverse proxy on PORT so both hubs
  * fan out messages over Redis Pub/Sub even inside a single Render container.
  */
-function startCluster() {
+async function startCluster() {
   const cfg = loadConfig();
   const publicPort = cfg.port;
+
+  // Without Redis Pub/Sub, two hubs cannot share live socket events — fall back safely to one hub.
+  if (!cfg.redisUrl && process.env.ALLOW_CLUSTER_WITHOUT_REDIS !== 'true') {
+    const runtime = await createServerRuntime();
+    runtime.httpServer.listen(publicPort, '0.0.0.0', () => {
+      console.log(
+        `[krikbuzz] REDIS_URL not configured — running single-hub server on http://0.0.0.0:${publicPort} (store=${runtime.store.kind})`
+      );
+    });
+    const shutdownSingle = () => {
+      void runtime.close().finally(() => process.exit(0));
+    };
+    process.on('SIGINT', shutdownSingle);
+    process.on('SIGTERM', shutdownSingle);
+    return;
+  }
+
   const workers = [
     { id: 'hub-1', port: publicPort + 101, simulator: 'true' },
     { id: 'hub-2', port: publicPort + 102, simulator: 'false' },
@@ -108,4 +126,4 @@ function startCluster() {
   process.on('SIGTERM', shutdown);
 }
 
-startCluster();
+void startCluster();
