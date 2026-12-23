@@ -83,7 +83,8 @@ export class RedisPubSubBus implements PubSubBus {
     private readonly instanceId: string,
     private readonly forcePublish = false
   ) {
-    const isTls = redisUrl.startsWith('rediss://');
+    // Upstash TCP snippets sometimes show redis:// even when TLS is required on port 6379.
+    const isTls = redisUrl.startsWith('rediss://') || redisUrl.includes('.upstash.io');
     const opts = {
       lazyConnect: true,
       maxRetriesPerRequest: null,
@@ -91,6 +92,8 @@ export class RedisPubSubBus implements PubSubBus {
     };
     this.pub = new Redis(redisUrl, opts);
     this.sub = new Redis(redisUrl, opts);
+    this.pub.on('error', (err) => console.error('[redis-pub]', err.message));
+    this.sub.on('error', (err) => console.error('[redis-sub]', err.message));
   }
 
   async subscribe(handler: (envelope: PubSubEnvelope) => void): Promise<void> {

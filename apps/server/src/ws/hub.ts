@@ -37,15 +37,19 @@ export class MatchWsHub {
     this.instanceId = options?.instanceId ?? `hub-${process.pid}`;
     this.wss = new WebSocketServer({ noServer: true });
 
-    void this.bus.subscribe((envelope) => {
-      // Ignore our own published events; local clients already received them directly.
-      if (envelope.sourceInstanceId === this.instanceId) return;
-      if (envelope.message.type === 'ball') {
-        this.deliverLocalBall(envelope.message.ball, envelope.message.scoreboard);
-      } else {
-        this.deliverLocalRaw(envelope.matchId, envelope.message);
-      }
-    });
+    void this.bus
+      .subscribe((envelope) => {
+        // Ignore our own published events; local clients already received them directly.
+        if (envelope.sourceInstanceId === this.instanceId) return;
+        if (envelope.message.type === 'ball') {
+          this.deliverLocalBall(envelope.message.ball, envelope.message.scoreboard);
+        } else {
+          this.deliverLocalRaw(envelope.matchId, envelope.message);
+        }
+      })
+      .catch((err) => {
+        console.error('[ws-hub] pubsub subscribe failed:', err);
+      });
 
     httpServer.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url || '/', 'http://localhost');
