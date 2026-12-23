@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Bot, ClipboardList, MessageSquare, Radio, Trophy, X } from 'lucide-react';
+import { BellRing, Bot, ClipboardList, Flame, MessageSquare, Radio, Trophy, X } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { AskMatchPanel } from './components/AskMatchPanel';
 import { AuthModal } from './components/AuthModal';
@@ -100,24 +100,50 @@ export function App() {
         {wicketToast && (
           <div
             role="alert"
-            className="animate-wicket-shake flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-900 shadow-sm"
+            className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm ${
+              wicketToast.kind === 'six'
+                ? 'animate-six-glow border-emerald-200 bg-emerald-50 text-emerald-950'
+                : 'animate-wicket-shake border-rose-200 bg-rose-50 text-rose-900'
+            }`}
           >
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white">
-                <BellRing className="h-4 w-4" aria-hidden="true" />
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white ${
+                  wicketToast.kind === 'six' ? 'bg-emerald-600' : 'bg-rose-600'
+                }`}
+              >
+                {wicketToast.kind === 'six' ? (
+                  <Flame className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <BellRing className="h-4 w-4" aria-hidden="true" />
+                )}
               </span>
               <div>
-                <p className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
+                <p
+                  className={`text-xs font-extrabold uppercase tracking-wider ${
+                    wicketToast.kind === 'six' ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
                   {wicketToast.title}
                 </p>
-                <p className="text-xs font-medium text-rose-900">{wicketToast.body}</p>
+                <p
+                  className={`text-xs font-medium ${
+                    wicketToast.kind === 'six' ? 'text-emerald-900' : 'text-rose-900'
+                  }`}
+                >
+                  {wicketToast.body}
+                </p>
               </div>
             </div>
             <button
               type="button"
               onClick={dismissWicketToast}
-              aria-label="Dismiss wicket alert"
-              className="rounded-lg p-1 text-rose-500 hover:bg-rose-100"
+              aria-label="Dismiss match alert"
+              className={`rounded-lg p-1 ${
+                wicketToast.kind === 'six'
+                  ? 'text-emerald-600 hover:bg-emerald-100'
+                  : 'text-rose-500 hover:bg-rose-100'
+              }`}
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

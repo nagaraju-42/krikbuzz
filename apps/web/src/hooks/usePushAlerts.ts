@@ -27,6 +27,7 @@ function bufferToBase64Url(buf: ArrayBuffer | null): string {
 
 export interface WicketAlertBanner {
   seq: number;
+  kind: 'wicket' | 'six';
   title: string;
   body: string;
 }
@@ -68,14 +69,14 @@ export function usePushAlerts(matchId: string, balls: BallEvent[], token?: strin
         }
         setEnabled(false);
         localStorage.setItem(PREF_KEY, 'false');
-        showNotice('Wicket alerts paused');
+        showNotice('Wicket & six alerts paused');
         return;
       }
 
       if (supported && Notification.permission === 'default') {
         const perm = await Notification.requestPermission();
         if (perm === 'denied') {
-          showNotice('Browser notifications blocked — using in-app wicket alerts instead');
+          showNotice('Browser notifications blocked — using in-app wicket & six alerts instead');
         }
       }
 
@@ -105,13 +106,13 @@ export function usePushAlerts(matchId: string, balls: BallEvent[], token?: strin
 
       setEnabled(true);
       localStorage.setItem(PREF_KEY, 'true');
-      showNotice('Wicket alerts active');
+      showNotice('Alerts active for wickets & sixes');
     } finally {
       setBusy(false);
     }
   }, [enabled, matchId, showNotice, supported, token]);
 
-  // Trigger instant notification on newly arriving live wickets without re-alerting replay history.
+  // Trigger instant notification on newly arriving live wickets or sixes without re-alerting replay history.
   useEffect(() => {
     if (balls.length === 0) return;
     const latest = balls[balls.length - 1];
@@ -122,7 +123,8 @@ export function usePushAlerts(matchId: string, balls: BallEvent[], token?: strin
       return;
     }
 
-    if (!enabled || !latest.isWicket || latest.seq <= hydratedSeqRef.current) {
+    const isSix = !latest.isWicket && latest.batsmanRuns === 6;
+    if (!enabled || (!latest.isWicket && !isSix) || latest.seq <= hydratedSeqRef.current) {
       hydratedSeqRef.current = Math.max(hydratedSeqRef.current, latest.seq);
       return;
     }
@@ -131,9 +133,14 @@ export function usePushAlerts(matchId: string, balls: BallEvent[], token?: strin
     if (notifiedSeqsRef.current.has(latest.seq)) return;
     notifiedSeqsRef.current.add(latest.seq);
 
-    const title = `WICKET! ${latest.batter} OUT (${latest.totalRuns}/${latest.wickets})`;
-    const body = `${latest.oversDisplay} ov: ${latest.bowler} strikes (${latest.wicketType || 'out'})!`;
-    setWicketToast({ seq: latest.seq, title, body });
+    const kind = latest.isWicket ? 'wicket' : 'six';
+    const title = latest.isWicket
+      ? `WICKET! ${latest.batter} OUT (${latest.totalRuns}/${latest.wickets})`
+      : `SIX! ${latest.batter} smashes 6! (${latest.totalRuns}/${latest.wickets})`;
+    const body = latest.isWicket
+      ? `${latest.oversDisplay} ov: ${latest.bowler} strikes (${latest.wicketType || 'out'})!`
+      : `${latest.oversDisplay} ov: ${latest.batter} launches ${latest.bowler} into the stands!`;
+    setWicketToast({ seq: latest.seq, kind, title, body });
     const clearTimer = setTimeout(() => {
       setWicketToast((prev) => (prev?.seq === latest.seq ? null : prev));
     }, 5500);
@@ -145,7 +152,7 @@ export function usePushAlerts(matchId: string, balls: BallEvent[], token?: strin
             reg.showNotification(title, {
               body,
               icon: '/icon.svg',
-              tag: `krikbuzz-wicket-${latest.seq}`,
+              tag: `krikbuzz-${kind}-${latest.seq}`,
             })
           )
           .catch(() => new Notification(title, { body }));

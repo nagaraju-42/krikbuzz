@@ -72,7 +72,7 @@ describe('Bonus: Web Push Wicket Notifications Contract', () => {
       .expect(200);
   });
 
-  it('fires Web Push only on wickets and prunes 410 expired endpoints automatically', async () => {
+  it('fires Web Push only on wickets and sixes and prunes 410 expired endpoints automatically', async () => {
     const delivered: Array<{ endpoint: string; payload: { title: string; body: string; seq: number } }> = [];
     const notifier = new WicketPushNotifier(
       'pub-key-mock',
@@ -116,7 +116,7 @@ describe('Bonus: Web Push Wicket Notifications Contract', () => {
       })
       .expect(201);
 
-    // Non-wicket boundary must not send a wicket alert.
+    // Non-wicket 4-run boundary must not send a push alert.
     await request(baseUrl)
       .post('/api/matches/demo/simulate')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -139,7 +139,18 @@ describe('Bonus: Web Push Wicket Notifications Contract', () => {
     expect(delivered[0].payload.title).toContain('WICKET!');
     expect(delivered[0].payload.body).toContain('bowled');
 
-    // Second wicket confirms expired endpoint was removed and active still gets notified.
+    // Six also triggers push alert to active endpoint and skips the pruned 410 endpoint.
+    await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'step', runs: 6, isWicket: false })
+      .expect(201);
+
+    await new Promise((r) => setTimeout(r, 60));
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1].payload.title).toContain('SIX!');
+
+    // Second wicket confirms notifications continue smoothly.
     await request(baseUrl)
       .post('/api/matches/demo/simulate')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -147,6 +158,6 @@ describe('Bonus: Web Push Wicket Notifications Contract', () => {
       .expect(201);
 
     await new Promise((r) => setTimeout(r, 60));
-    expect(delivered).toHaveLength(2);
+    expect(delivered).toHaveLength(3);
   });
 });

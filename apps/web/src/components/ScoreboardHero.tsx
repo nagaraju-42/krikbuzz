@@ -176,7 +176,11 @@ export function ScoreboardHero({
               onClick={onToggleAlerts}
               disabled={alertsBusy}
               aria-pressed={alertsEnabled}
-              title={alertsEnabled ? 'Wicket push alerts active — tap to pause' : 'Enable push notifications on wickets'}
+              title={
+                alertsEnabled
+                  ? 'Wicket & six push alerts active — tap to pause'
+                  : 'Enable push notifications on wickets and sixes'
+              }
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                 alertsEnabled
                   ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/80'
@@ -188,7 +192,7 @@ export function ScoreboardHero({
               ) : (
                 <Bell className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">{alertsEnabled ? 'Alerts On' : 'Wicket Alerts'}</span>
+              <span className="hidden sm:inline">{alertsEnabled ? 'Alerts On' : 'Match Alerts'}</span>
             </button>
 
             <button

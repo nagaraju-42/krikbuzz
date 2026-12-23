@@ -379,9 +379,9 @@ export class MatchSimulator {
       const refreshedMatch = (await this.store.getMatch(matchId))!;
       this.hub.broadcastBall(savedBall, refreshedMatch.scoreboard);
 
-      if (savedBall.isWicket && this.pushNotifier) {
-        void this.pushNotifier.notifyWicket(savedBall, this.store).catch((err) => {
-          console.error('[push] wicket notification error:', err);
+      if ((savedBall.isWicket || savedBall.batsmanRuns === 6) && this.pushNotifier) {
+        void this.pushNotifier.notifyAlert(savedBall, this.store).catch((err) => {
+          console.error('[push] match alert notification error:', err);
         });
       }
 
