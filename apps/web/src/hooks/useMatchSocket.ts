@@ -52,6 +52,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   );
   const [cachedSavedAt, setCachedSavedAt] = useState<string | null>(initialCache?.savedAt ?? null);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
+  const [hydratedOnce, setHydratedOnce] = useState(Boolean(initialCache));
 
   const lastSeqRef = useRef(initialCache?.lastSeq ?? 0);
   const reconnectAttemptRef = useRef(0);
@@ -82,7 +83,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
       const active = matches.find((m) => m.id === matchId) ?? matches[0] ?? null;
       setMatch(active);
       setScoreboard(active?.scoreboard ?? null);
-      setBalls(initialBalls);
+      setBalls(initialBalls.slice(-300));
       setStats(initialStats);
       setLeaderboard(lb);
       setChatMessages(messages);
@@ -98,7 +99,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
         // Keep serving the cached offline scorecard gracefully instead of blocking the UI
         setMatch(cached.match);
         setScoreboard(cached.scoreboard);
-        setBalls(cached.balls);
+        setBalls(cached.balls.slice(-300));
         setStats(cached.stats);
         setLeaderboard(cached.leaderboard);
         setSummaries(cached.summaries);
@@ -110,6 +111,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
       }
     } finally {
       setLoading(false);
+      setHydratedOnce(true);
     }
   }, [matchId]);
 
@@ -152,6 +154,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   }, [matchId, match, scoreboard, balls, stats, leaderboard, summaries, lastSeq]);
 
   useEffect(() => {
+    if (!hydratedOnce) return;
     if (simulatedOffline || browserOffline) {
       wsRef.current?.close();
       wsRef.current = null;
@@ -241,7 +244,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [matchId, simulatedOffline]);
+  }, [matchId, hydratedOnce, simulatedOffline, browserOffline]);
 
   // Keep cached batting/bowling scorecard in sync whenever a new ball arrives.
   useEffect(() => {

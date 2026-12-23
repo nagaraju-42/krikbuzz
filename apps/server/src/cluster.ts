@@ -63,7 +63,8 @@ async function startCluster() {
   };
 
   const proxy = http.createServer((req, res) => {
-    const target = nextWorker();
+    // Route simulator control calls strictly to hub-1 (the simulator leader) so pause/resume stay consistent.
+    const target = req.url?.includes('/simulate') ? workers[0] : nextWorker();
     const upstream = http.request(
       {
         hostname: '127.0.0.1',

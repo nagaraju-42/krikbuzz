@@ -370,19 +370,38 @@ export class SupabaseStore implements DataStore {
     return data ? this.toMatchSummary(data as DbMatchRow) : null;
   }
 
+  private async fetchAllBallPages(
+    fetchPage: (
+      from: number,
+      to: number
+    ) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+  ): Promise<BallEvent[]> {
+    // PostgREST caps responses at 1000 rows by default; paginate so ?since=0 never truncates.
+    const pageSize = 1000;
+    const rows: DbBallRow[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await fetchPage(offset, offset + pageSize - 1);
+      if (error) throw new HttpError(500, `Failed to fetch balls: ${error.message}`);
+      const batch = (data ?? []) as DbBallRow[];
+      rows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return rows.map(mapBallRow);
+  }
+
   async getBallsAfter(matchId: string, sinceSeq: number): Promise<BallEvent[]> {
     const match = await this.getMatch(matchId);
     if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
 
-    const { data, error } = await this.admin
-      .from('balls')
-      .select('*')
-      .eq('match_id', matchId)
-      .gt('seq', sinceSeq)
-      .order('seq', { ascending: true });
-
-    if (error) throw new HttpError(500, `Failed to fetch balls: ${error.message}`);
-    return ((data ?? []) as DbBallRow[]).map(mapBallRow);
+    return this.fetchAllBallPages((from, to) =>
+      this.admin
+        .from('balls')
+        .select('*')
+        .eq('match_id', matchId)
+        .gt('seq', sinceSeq)
+        .order('seq', { ascending: true })
+        .range(from, to)
+    );
   }
 
   async getCurrentInningsBalls(matchId: string): Promise<BallEvent[]> {
@@ -418,15 +437,15 @@ export class SupabaseStore implements DataStore {
     if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
 
     const targetCycle = cycle ?? Number(match.current_cycle);
-    const { data, error } = await this.admin
-      .from('balls')
-      .select('*')
-      .eq('match_id', matchId)
-      .eq('cycle', targetCycle)
-      .order('seq', { ascending: true });
-
-    if (error) throw new HttpError(500, `Failed to load cycle balls: ${error.message}`);
-    return ((data ?? []) as DbBallRow[]).map(mapBallRow);
+    return this.fetchAllBallPages((from, to) =>
+      this.admin
+        .from('balls')
+        .select('*')
+        .eq('match_id', matchId)
+        .eq('cycle', targetCycle)
+        .order('seq', { ascending: true })
+        .range(from, to)
+    );
   }
 
   async appendBall(input: AppendBallInput): Promise<BallEvent> {
