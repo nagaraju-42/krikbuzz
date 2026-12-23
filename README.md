@@ -14,7 +14,8 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Mobile-first React UI:** Responsive scoreboard, live ball-by-ball feed with reconnect sync, scorecard, predictions, moderated chat, Ask-the-Match, and admin controls
 - [x] **Offline PWA scorecard (Bonus):** Web App Manifest, Service Worker app-shell/API caching, local scorecard snapshot, and automatic `?since=` catch-up on reconnect
 - [x] **Web Push wicket alerts (Bonus):** VAPID push subscriptions (`GET /push/public-key`, `POST /push/subscribe`), background Service Worker notifications, and stale-endpoint cleanup
-- [ ] **Remaining bonus & deployment:** Voice "Ask the match" and Render cluster deployment
+- [x] **Voice "Ask the match" (Bonus):** Web Speech API microphone input (`SpeechRecognition`) and optional spoken answer readback (`speechSynthesis`)
+- [ ] **Production deployment:** Render Blueprint, Dockerfile, and 50-client live verification script
 
 ## Setup
 
