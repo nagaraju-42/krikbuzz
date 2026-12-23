@@ -33,13 +33,13 @@ function ballChipStyle(ball: BallEvent): { label: string; cls: string } {
   if (ball.extraType === 'noball') {
     return { label: `${ball.runs}nb`, cls: 'bg-sky-50 text-sky-700 border-sky-200 font-semibold' };
   }
-  if (ball.runs === 6) {
+  if (ball.batsmanRuns === 6) {
     return {
       label: '6',
       cls: 'bg-emerald-600 text-white border-emerald-700 shadow-sm font-extrabold',
     };
   }
-  if (ball.runs === 4) {
+  if (ball.batsmanRuns === 4 && !ball.extraType) {
     return {
       label: '4',
       cls: 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm font-extrabold',
@@ -63,7 +63,7 @@ function getMomentBanner(
       isWicket: true,
     };
   }
-  if (ball.runs === 6) {
+  if (ball.batsmanRuns === 6) {
     return {
       label: 'MAXIMUM SIX!',
       detail: `${ball.batter} clears the ropes off ${ball.bowler}`,
@@ -71,7 +71,7 @@ function getMomentBanner(
       isWicket: false,
     };
   }
-  if (ball.runs === 4) {
+  if (ball.batsmanRuns === 4 && !ball.extraType) {
     return {
       label: 'BOUNDARY FOUR!',
       detail: `${ball.batter} threads the gap for 4`,

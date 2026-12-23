@@ -38,7 +38,7 @@ export function PredictionsPanel({ matchId, scoreboard, leaderboard, token, user
       .getMyPredictions(matchId, token)
       .then((res) => setMyPredictions(res.predictions))
       .catch(() => {});
-  }, [matchId, token, scoreboard?.lastSeq, leaderboard]);
+  }, [matchId, token, leaderboard]);
 
   const targetOver = scoreboard?.nextPredictableOver ?? null;
   const targetInnings = scoreboard?.innings ?? 1;

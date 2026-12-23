@@ -32,7 +32,8 @@ interface MatchSocketState {
   refreshNow: () => void;
 }
 
-export function useMatchSocket(matchId: string): MatchSocketState {
+export function useMatchSocket(matchId: string, options?: { watchStats?: boolean }): MatchSocketState {
+  const watchStats = Boolean(options?.watchStats);
   const initialCache = loadOfflineSnapshot(matchId);
   const [match, setMatch] = useState<MatchSummary | null>(initialCache?.match ?? null);
   const [scoreboard, setScoreboard] = useState<ScoreboardSnapshot | null>(initialCache?.scoreboard ?? null);
@@ -57,6 +58,10 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   const lastSeqRef = useRef(initialCache?.lastSeq ?? 0);
   const reconnectAttemptRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
+  const latestBallRef = useRef<BallEvent | null>(
+    initialCache?.balls?.length ? initialCache.balls[initialCache.balls.length - 1] : null
+  );
+  const lastStatsSeqRef = useRef(0);
 
   const hydrate = useCallback(async () => {
     if (!loadOfflineSnapshot(matchId)) {
@@ -64,26 +69,29 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     }
     setError(null);
     try {
+      const { matches } = await api.getMatches();
+      const active = matches.find((m) => m.id === matchId) ?? matches[0] ?? null;
+      const recentSince = active ? Math.max(0, active.lastSeq - 300) : 0;
+
       const [
-        { matches },
         { balls: initialBalls },
         { stats: initialStats },
         { leaderboard: lb },
         { messages },
         { summaries: sumList },
       ] = await Promise.all([
-        api.getMatches(),
-        api.getBalls(matchId, 0),
+        api.getBalls(matchId, recentSince),
         api.getStats(matchId),
         api.getLeaderboard(matchId),
         api.getChat(matchId),
         api.getSummaries(matchId),
       ]);
 
-      const active = matches.find((m) => m.id === matchId) ?? matches[0] ?? null;
       setMatch(active);
       setScoreboard(active?.scoreboard ?? null);
-      setBalls(initialBalls.slice(-300));
+      const bounded = initialBalls.slice(-300);
+      latestBallRef.current = bounded.length > 0 ? bounded[bounded.length - 1] : null;
+      setBalls(bounded);
       setStats(initialStats);
       setLeaderboard(lb);
       setChatMessages(messages);
@@ -91,6 +99,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
 
       const latest = initialBalls.length > 0 ? initialBalls[initialBalls.length - 1].seq : active?.lastSeq ?? 0;
       lastSeqRef.current = latest;
+      lastStatsSeqRef.current = latest;
       setLastSeq(latest);
       setCachedSavedAt(new Date().toISOString());
     } catch (err) {
@@ -192,6 +201,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
 
         if (msg.type === 'ball') {
           lastSeqRef.current = Math.max(lastSeqRef.current, msg.seq);
+          latestBallRef.current = msg.ball;
           setLastSeq(lastSeqRef.current);
           setScoreboard(msg.scoreboard);
           setBalls((prev) => {
@@ -227,7 +237,8 @@ export function useMatchSocket(matchId: string): MatchSocketState {
       ws.onclose = () => {
         if (unmounted || simulatedOffline) return;
         reconnectAttemptRef.current += 1;
-        const delayMs = Math.min(8000, 800 * Math.pow(1.6, reconnectAttemptRef.current - 1));
+        const baseDelay = Math.min(8000, 800 * Math.pow(1.6, reconnectAttemptRef.current - 1));
+        const delayMs = Math.round(baseDelay * (0.8 + Math.random() * 0.4));
         setWsStatus('reconnecting');
         reconnectTimer = setTimeout(connect, delayMs);
       };
@@ -246,10 +257,18 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     };
   }, [matchId, hydratedOnce, simulatedOffline, browserOffline]);
 
-  // Keep cached batting/bowling scorecard in sync whenever a new ball arrives.
+  // Refresh /stats only when the Scorecard view is open, or on wickets / end-of-over milestones.
   useEffect(() => {
-    if (lastSeq === 0) return;
+    if (lastSeq === 0 || lastSeq === lastStatsSeqRef.current) return;
+    const latest = latestBallRef.current;
+    const isMilestone =
+      !latest ||
+      latest.isWicket ||
+      (latest.isLegal && latest.oversDisplay.endsWith('.0'));
+    if (!watchStats && !isMilestone) return;
+
     let active = true;
+    lastStatsSeqRef.current = lastSeq;
     api
       .getStats(matchId)
       .then((res) => {
@@ -259,7 +278,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     return () => {
       active = false;
     };
-  }, [matchId, lastSeq]);
+  }, [matchId, lastSeq, watchStats]);
 
   const toggleSimulatedOffline = useCallback(() => {
     setSimulatedOffline((v) => !v);

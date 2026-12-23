@@ -29,14 +29,14 @@ function outcomeBadge(ball: BallEvent): { text: string; cls: string; bar: string
       bar: 'border-l-sky-500',
     };
   }
-  if (ball.runs === 6) {
+  if (ball.batsmanRuns === 6) {
     return {
       text: 'SIX',
       cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       bar: 'border-l-emerald-500',
     };
   }
-  if (ball.runs === 4) {
+  if (ball.batsmanRuns === 4 && !ball.extraType) {
     return {
       text: 'FOUR',
       cls: 'bg-amber-50 text-amber-800 border-amber-200',

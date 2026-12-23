@@ -40,6 +40,8 @@ export function App() {
   const [sideTab, setSideTab] = useState<SideTab>('predict');
   const [leftTab, setLeftTab] = useState<'feed' | 'scorecard'>('feed');
 
+  const viewingScorecard = isDesktop ? leftTab === 'scorecard' : mobileTab === 'scorecard';
+
   const {
     match,
     scoreboard,
@@ -57,7 +59,7 @@ export function App() {
     simulatedOffline,
     toggleSimulatedOffline,
     refreshNow,
-  } = useMatchSocket(matchId);
+  } = useMatchSocket(matchId, { watchStats: viewingScorecard });
 
   const {
     alertsEnabled,

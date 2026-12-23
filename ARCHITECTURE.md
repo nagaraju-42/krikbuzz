@@ -96,8 +96,8 @@ If 100,000 fans open the live match simultaneously, here is what fails in order 
 
 ---
 
-## 7. Bonus Enhancements (Offline PWA, Push Wickets & Voice Q&A)
+## 7. Bonus Enhancements (Offline PWA, Push Wickets & Sixes, Voice Q&A)
 
 - **Offline PWA Scorecard (`apps/web/public/sw.js` & `offlineCache.ts`):** Pre-caches the Vite shell, caches GET match/ball/stats/leaderboard responses network-first, persists the latest live snapshot in `localStorage`, and automatically resumes `/ws?since=<lastSeq>` once back online.
-- **Web Push Wicket Alerts (`apps/server/src/notifications/webPush.ts`):** Uses `web-push` with VAPID keys to dispatch background notifications strictly on wicket deliveries while pruning `404`/`410` revoked browser endpoints automatically.
+- **Web Push Wicket & Six Alerts (`apps/server/src/notifications/webPush.ts`):** Uses `web-push` with VAPID keys to dispatch background notifications on wickets and sixes (`batsmanRuns === 6`) while pruning `404`/`410` revoked browser endpoints automatically.
 - **Voice "Ask the Match" (`AskMatchPanel.tsx`):** Pairs Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) with `speechSynthesis` so fans can ask match questions hands-free and hear strictly DB-grounded answers read aloud.
