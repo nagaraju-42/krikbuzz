@@ -12,7 +12,8 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Multi-instance WebSocket scaling (`G1`):** Redis Pub/Sub adapter (`ioredis`) and 2-worker cluster proxy (`npm run start:cluster --workspace=@krikbuzz/server`)
 - [x] **Gemini AI features:** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, AI chat moderation (`422`), and 3-highlight innings summaries (`G2`)
 - [x] **Mobile-first React UI:** Responsive scoreboard, live ball-by-ball feed with reconnect sync, scorecard, predictions, moderated chat, Ask-the-Match, and admin controls
-- [ ] **Bonus PWA extras & deployment:** Offline PWA scorecard, Web Push wicket alerts, voice Q&A, and Render cluster deployment
+- [x] **Offline PWA scorecard (Bonus):** Web App Manifest, Service Worker app-shell/API caching, local scorecard snapshot, and automatic `?since=` catch-up on reconnect
+- [ ] **Remaining bonus extras & deployment:** Web Push wicket alerts, voice Q&A, and Render cluster deployment
 
 ## Setup
 

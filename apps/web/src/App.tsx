@@ -51,6 +51,8 @@ export function App() {
     lastSeq,
     loading,
     error,
+    isOfflineCached,
+    cachedSavedAt,
     simulatedOffline,
     toggleSimulatedOffline,
     refreshNow,
@@ -82,6 +84,22 @@ export function App() {
       />
 
       <main className="mx-auto max-w-6xl px-3 py-5 sm:px-6 space-y-5">
+        {isOfflineCached && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 shadow-2xs"
+          >
+            <span>
+              <strong>Offline PWA Mode:</strong> Showing cached scorecard synced at ball{' '}
+              <span className="font-mono-num font-bold">#{lastSeq}</span>
+              {cachedSavedAt
+                ? ` (${new Date(cachedSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+                : ''}
+              . Missed balls catch up automatically when back online.
+            </span>
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"

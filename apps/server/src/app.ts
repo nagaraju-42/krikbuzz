@@ -32,6 +32,10 @@ export function createExpressApp(
   app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm));
 
   if (hasWebBundle) {
+    app.get('/sw.js', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(WEB_DIST_DIR, 'sw.js'));
+    });
     app.use(express.static(WEB_DIST_DIR));
     app.get(/^\/(?!api\/|ws$).*/, (_req, res) => {
       res.sendFile(path.join(WEB_DIST_DIR, 'index.html'));

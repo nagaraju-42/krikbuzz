@@ -9,6 +9,7 @@ import type {
   WsOutgoingMessage,
 } from '@krikbuzz/shared';
 import { api, type GroundedStatsResponse } from '../lib/api';
+import { loadOfflineSnapshot, saveOfflineSnapshot } from '../lib/offlineCache';
 
 export type WsStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -24,31 +25,42 @@ interface MatchSocketState {
   lastSeq: number;
   loading: boolean;
   error: string | null;
+  isOfflineCached: boolean;
+  cachedSavedAt: string | null;
   simulatedOffline: boolean;
   toggleSimulatedOffline: () => void;
   refreshNow: () => void;
 }
 
 export function useMatchSocket(matchId: string): MatchSocketState {
-  const [match, setMatch] = useState<MatchSummary | null>(null);
-  const [scoreboard, setScoreboard] = useState<ScoreboardSnapshot | null>(null);
-  const [balls, setBalls] = useState<BallEvent[]>([]);
-  const [stats, setStats] = useState<GroundedStatsResponse | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const initialCache = loadOfflineSnapshot(matchId);
+  const [match, setMatch] = useState<MatchSummary | null>(initialCache?.match ?? null);
+  const [scoreboard, setScoreboard] = useState<ScoreboardSnapshot | null>(initialCache?.scoreboard ?? null);
+  const [balls, setBalls] = useState<BallEvent[]>(initialCache?.balls ?? []);
+  const [stats, setStats] = useState<GroundedStatsResponse | null>(initialCache?.stats ?? null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(initialCache?.leaderboard ?? []);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [summaries, setSummaries] = useState<InningsSummaryRecord[]>([]);
-  const [wsStatus, setWsStatus] = useState<WsStatus>('connecting');
-  const [lastSeq, setLastSeq] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [summaries, setSummaries] = useState<InningsSummaryRecord[]>(initialCache?.summaries ?? []);
+  const [wsStatus, setWsStatus] = useState<WsStatus>(
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'connecting'
+  );
+  const [lastSeq, setLastSeq] = useState(initialCache?.lastSeq ?? 0);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
+  const [browserOffline, setBrowserOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [cachedSavedAt, setCachedSavedAt] = useState<string | null>(initialCache?.savedAt ?? null);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
 
-  const lastSeqRef = useRef(0);
+  const lastSeqRef = useRef(initialCache?.lastSeq ?? 0);
   const reconnectAttemptRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
 
   const hydrate = useCallback(async () => {
-    setLoading(true);
+    if (!loadOfflineSnapshot(matchId)) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [
@@ -79,8 +91,23 @@ export function useMatchSocket(matchId: string): MatchSocketState {
       const latest = initialBalls.length > 0 ? initialBalls[initialBalls.length - 1].seq : active?.lastSeq ?? 0;
       lastSeqRef.current = latest;
       setLastSeq(latest);
+      setCachedSavedAt(new Date().toISOString());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load match data');
+      const cached = loadOfflineSnapshot(matchId);
+      if (cached) {
+        // Keep serving the cached offline scorecard gracefully instead of blocking the UI
+        setMatch(cached.match);
+        setScoreboard(cached.scoreboard);
+        setBalls(cached.balls);
+        setStats(cached.stats);
+        setLeaderboard(cached.leaderboard);
+        setSummaries(cached.summaries);
+        setLastSeq(cached.lastSeq);
+        setCachedSavedAt(cached.savedAt);
+        lastSeqRef.current = cached.lastSeq;
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to load match data');
+      }
     } finally {
       setLoading(false);
     }
@@ -91,7 +118,41 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   }, [hydrate]);
 
   useEffect(() => {
-    if (simulatedOffline) {
+    const onOnline = () => {
+      setBrowserOffline(false);
+      void hydrate();
+    };
+    const onOffline = () => {
+      setBrowserOffline(true);
+      setWsStatus('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [hydrate]);
+
+  // Persist scorecard & recent deliveries locally for offline PWA viewing
+  useEffect(() => {
+    if (!scoreboard) return;
+    const nowIso = new Date().toISOString();
+    saveOfflineSnapshot(matchId, {
+      match,
+      scoreboard,
+      balls,
+      stats,
+      leaderboard,
+      summaries,
+      lastSeq,
+      savedAt: nowIso,
+    });
+    setCachedSavedAt(nowIso);
+  }, [matchId, match, scoreboard, balls, stats, leaderboard, summaries, lastSeq]);
+
+  useEffect(() => {
+    if (simulatedOffline || browserOffline) {
       wsRef.current?.close();
       wsRef.current = null;
       setWsStatus('offline');
@@ -213,6 +274,8 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     lastSeq,
     loading,
     error,
+    isOfflineCached: (browserOffline || simulatedOffline) && Boolean(scoreboard),
+    cachedSavedAt,
     simulatedOffline,
     toggleSimulatedOffline,
     refreshNow: () => void hydrate(),
