@@ -73,7 +73,7 @@ Non-blocking commentary (`commentary.ts`) runs fire-and-forget *after* `hub.broa
 - **Redis Pub/Sub (`G1`):** `RedisPubSubBus` (`apps/server/src/ws/pubsub.ts`) syncs balls, chat, and leaderboards across multiple Node hubs (`cluster.ts` runs `hub-1` + `hub-2` on one host or across separate containers). Nodes exchange lightweight presence flips (`0 <-> >=1` local clients) so idle overnight loops spend zero Redis `PUBLISH` commands on free tiers.
 - **Trade-offs made:**
   - **Custom Express + `ws` vs Supabase Realtime:** Supabase Realtime uses Phoenix channel frames rather than raw `/ws?matchId=<id>&since=<seq>` JSON frames (`{"type":"ball","seq":...}`). Keeping Supabase for Auth/Postgres and Node `ws` for `/ws` satisfies the exact contract while staying on ₹0 hosting.
-  - **In-memory sliding-window rate limiter vs Redis rate limiter:** Fast `<1ms` per-process check (`5 msgs / 10s`) avoids burning free Upstash commands on single-node deployments; moving the counter to Redis `INCR`/`ZREMRANGEBYSCORE` is trivial when scaling horizontally across separate machines.
+  - **Shared Redis sliding-window rate limiter with in-memory fallback (`apps/server/src/middleware/rateLimit.ts`):** When `REDIS_URL` is configured across `hub-1` and `hub-2`, `SlidingWindowRateLimiter` executes an atomic Lua sorted-set script (`ZREMRANGEBYSCORE` + `ZCARD` + `ZADD` + `PEXPIRE`) so `5 msgs / 10s` (`429`) holds cluster-wide, only using Redis when a user posts chat (and falling back cleanly to local `Map` memory in tests/single-node dev).
 
 ---
 

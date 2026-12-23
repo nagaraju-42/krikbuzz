@@ -27,11 +27,12 @@ export function createMatchesRouter(
   simulator: MatchSimulator,
   hub: MatchWsHub,
   llm: LlmProvider,
-  pushNotifier?: WicketPushNotifier
+  pushNotifier?: WicketPushNotifier,
+  chatLimiter?: SlidingWindowRateLimiter
 ): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(store);
-  const chatRateLimiter = new SlidingWindowRateLimiter(5, 10_000);
+  const chatRateLimiter = chatLimiter ?? new SlidingWindowRateLimiter(5, 10_000);
 
   router.get('/', async (_req, res, next) => {
     try {
@@ -131,7 +132,7 @@ export function createMatchesRouter(
       const match = await store.getMatch(matchId);
       if (!match) throw new HttpError(404, `Match '${matchId}' not found`);
 
-      chatRateLimiter.consume(`${matchId}:${req.user!.id}`);
+      await chatRateLimiter.consumeAsync(`${matchId}:${req.user!.id}`);
 
       const moderation = await moderateChatMessage(parsed.data.text, llm);
       if (!moderation.allowed) {

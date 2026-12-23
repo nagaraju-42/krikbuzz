@@ -28,9 +28,9 @@ export async function moderateChatMessage(text: string, llm?: LlmProvider): Prom
     const raw = await llm.generateText({
       priority: 'user',
       temperature: 0,
-      maxTokens: 100,
+      maxTokens: 120,
       jsonMode: true,
-      timeoutMs: 2000,
+      timeoutMs: 4500,
       systemPrompt:
         'Moderate live cricket fan chat. Return JSON {"allowed": boolean, "reason": string}. ' +
         'Block harassment, slurs, threats, hate speech, or severe profanity. Allow normal sports excitement and banter.',

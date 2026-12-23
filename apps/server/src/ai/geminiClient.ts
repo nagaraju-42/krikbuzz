@@ -28,8 +28,8 @@ export class GeminiClient implements LlmProvider {
   constructor(
     private readonly apiKey: string,
     private readonly model = 'gemini-3.5-flash-lite',
-    private readonly maxRpm = 12,
-    private readonly maxRpd = 450
+    private readonly maxRpm = 24,
+    private readonly maxRpd = 900
   ) {}
 
   get enabled(): boolean {
@@ -51,7 +51,7 @@ export class GeminiClient implements LlmProvider {
     }
 
     // Reserve headroom on free tier so background commentary yields to user requests.
-    const rpmCap = priority === 'background' ? Math.max(2, Math.floor(this.maxRpm / 2)) : this.maxRpm;
+    const rpmCap = priority === 'background' ? Math.max(2, Math.floor(this.maxRpm / 3)) : this.maxRpm;
     const rpdCap = priority === 'background' ? Math.floor(this.maxRpd * 0.45) : this.maxRpd;
 
     if (this.minuteTimestamps.length >= rpmCap || this.dayCount >= rpdCap) {
@@ -93,7 +93,7 @@ export class GeminiClient implements LlmProvider {
             ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
           },
         }),
-        signal: AbortSignal.timeout(req.timeoutMs ?? 2800),
+        signal: AbortSignal.timeout(req.timeoutMs ?? 5000),
       });
 
       if (response.status === 429) {

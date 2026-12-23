@@ -156,7 +156,7 @@ export async function askTheMatch(
       temperature: 0,
       maxTokens: 220,
       jsonMode: true,
-      timeoutMs: 3000,
+      timeoutMs: 5000,
       systemPrompt:
         'You are Krikbuzz Live Match Analyst. Answer the user question using ONLY the provided MATCH_FACTS_JSON. ' +
         'Return strict JSON: {"answerable": boolean, "answer": string}. ' +

@@ -7,6 +7,7 @@ import type { LlmProvider } from './ai/geminiClient.js';
 import type { MatchSimulator } from './cricket/simulator.js';
 import type { DataStore } from './db/store.js';
 import { HttpError } from './errors.js';
+import type { SlidingWindowRateLimiter } from './middleware/rateLimit.js';
 import type { WicketPushNotifier } from './notifications/webPush.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
@@ -21,7 +22,8 @@ export function createExpressApp(
   hub: MatchWsHub,
   simulator: MatchSimulator,
   llm: LlmProvider,
-  pushNotifier?: WicketPushNotifier
+  pushNotifier?: WicketPushNotifier,
+  chatLimiter?: SlidingWindowRateLimiter
 ) {
   const app = express();
   const hasWebBundle = fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'));
@@ -29,9 +31,9 @@ export function createExpressApp(
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
-  app.use('/api/health', createHealthRouter(store, hub));
+  app.use('/api/health', createHealthRouter(store, hub, llm));
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm, pushNotifier));
+  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm, pushNotifier, chatLimiter));
 
   if (hasWebBundle) {
     app.get('/sw.js', (_req, res) => {

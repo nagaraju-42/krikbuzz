@@ -38,7 +38,7 @@ export async function enrichBallCommentaryAsync(params: {
     priority: 'background',
     temperature: 0.4,
     maxTokens: 100,
-    timeoutMs: 2500,
+    timeoutMs: 4500,
     systemPrompt:
       'Write exactly ONE crisp cricket commentary line (under 22 words) describing ONLY the supplied ball JSON. ' +
       'Prefix with the over (e.g. "0.4: "). Never invent player history, crowd details, or future events.',

@@ -10,6 +10,7 @@ import { MatchSimulator } from './cricket/simulator.js';
 import { createExpressApp } from './app.js';
 import { MatchWsHub } from './ws/hub.js';
 import { LocalPubSub, RedisPubSubBus, type PubSubBus } from './ws/pubsub.js';
+import { SlidingWindowRateLimiter } from './middleware/rateLimit.js';
 import { WicketPushNotifier } from './notifications/webPush.js';
 
 export interface ServerRuntime {
@@ -79,6 +80,11 @@ export async function createServerRuntime(options?: {
   });
 
   const hub = new MatchWsHub(httpServer, store, { bus, instanceId });
+  const chatLimiter = new SlidingWindowRateLimiter(
+    5,
+    10_000,
+    bus.kind === 'redis' ? cfg.redisUrl : undefined
+  );
   const simulator = new MatchSimulator(
     store,
     hub,
@@ -86,7 +92,7 @@ export async function createServerRuntime(options?: {
     llm,
     pushNotifier
   );
-  const app = createExpressApp(store, hub, simulator, llm, pushNotifier);
+  const app = createExpressApp(store, hub, simulator, llm, pushNotifier, chatLimiter);
   expressHandler = app;
 
   if (options?.startDemoLoop ?? cfg.demoSimulatorEnabled) {
@@ -103,6 +109,7 @@ export async function createServerRuntime(options?: {
     async close() {
       simulator.stop();
       await hub.close();
+      await chatLimiter.close();
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },
