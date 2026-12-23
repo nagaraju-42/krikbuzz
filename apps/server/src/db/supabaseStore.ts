@@ -14,6 +14,7 @@ import {
   type PredictionBucket,
   type PredictionRecord,
   type PublicUser,
+  type PushSubscriptionRecord,
   type UserRole,
 } from '@krikbuzz/shared';
 import type { AppConfig } from '../config/env.js';
@@ -691,6 +692,45 @@ export class SupabaseStore implements DataStore {
 
     if (error) throw new HttpError(500, `Failed to load innings summaries: ${error.message}`);
     return ((data ?? []) as DbSummaryRow[]).map(mapSummaryRow);
+  }
+
+  async savePushSubscription(input: PushSubscriptionRecord): Promise<void> {
+    const match = await this.getMatch(input.matchId);
+    if (!match) throw new HttpError(404, `Match '${input.matchId}' not found`);
+
+    const { error } = await this.admin.from('push_subscriptions').upsert(
+      {
+        match_id: input.matchId,
+        user_id: input.userId,
+        endpoint: input.endpoint,
+        p256dh: input.p256dh,
+        auth: input.auth,
+      },
+      { onConflict: 'endpoint' }
+    );
+
+    if (error) throw new HttpError(500, `Failed to save push subscription: ${error.message}`);
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<void> {
+    const { error } = await this.admin.from('push_subscriptions').delete().eq('endpoint', endpoint);
+    if (error) throw new HttpError(500, `Failed to delete push subscription: ${error.message}`);
+  }
+
+  async getPushSubscriptions(matchId: string): Promise<PushSubscriptionRecord[]> {
+    const { data, error } = await this.admin
+      .from('push_subscriptions')
+      .select('match_id, user_id, endpoint, p256dh, auth')
+      .eq('match_id', matchId);
+
+    if (error) throw new HttpError(500, `Failed to load push subscriptions: ${error.message}`);
+    return (data ?? []).map((row) => ({
+      matchId: row.match_id,
+      userId: row.user_id,
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+    }));
   }
 }
 

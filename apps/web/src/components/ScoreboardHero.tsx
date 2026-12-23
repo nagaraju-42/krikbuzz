@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogIn, LogOut, RefreshCw, Shield, Wifi, WifiOff } from 'lucide-react';
+import { Bell, BellRing, LogIn, LogOut, RefreshCw, Shield, Wifi, WifiOff } from 'lucide-react';
 import type { BallEvent, MatchSummary, PublicUser, ScoreboardSnapshot } from '@krikbuzz/shared';
 import type { WsStatus } from '../hooks/useMatchSocket';
 import { CricketBallIcon, TeamCrest, WicketsIcon } from './CricketBallIcon';
@@ -12,6 +12,9 @@ interface Props {
   lastSeq: number;
   user: PublicUser | null;
   simulatedOffline: boolean;
+  alertsEnabled: boolean;
+  alertsBusy: boolean;
+  onToggleAlerts: () => void;
   onToggleOffline: () => void;
   onOpenAuth: () => void;
   onLogout: () => void;
@@ -87,6 +90,9 @@ export function ScoreboardHero({
   lastSeq,
   user,
   simulatedOffline,
+  alertsEnabled,
+  alertsBusy,
+  onToggleAlerts,
   onToggleOffline,
   onOpenAuth,
   onLogout,
@@ -165,6 +171,26 @@ export function ScoreboardHero({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleAlerts}
+              disabled={alertsBusy}
+              aria-pressed={alertsEnabled}
+              title={alertsEnabled ? 'Wicket push alerts active — tap to pause' : 'Enable push notifications on wickets'}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                alertsEnabled
+                  ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/80'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs'
+              }`}
+            >
+              {alertsEnabled ? (
+                <BellRing className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+              ) : (
+                <Bell className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{alertsEnabled ? 'Alerts On' : 'Wicket Alerts'}</span>
+            </button>
+
             <button
               type="button"
               onClick={onToggleOffline}

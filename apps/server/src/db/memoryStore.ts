@@ -11,6 +11,7 @@ import {
   type MatchSummary,
   type PredictionRecord,
   type PublicUser,
+  type PushSubscriptionRecord,
   type UserRole,
 } from '@krikbuzz/shared';
 import { HttpError } from '../errors.js';
@@ -55,6 +56,7 @@ export class MemoryStore implements DataStore {
   private readonly predictionsByMatch = new Map<string, PredictionRecord[]>();
   private readonly chatByMatch = new Map<string, ChatMessage[]>();
   private readonly summariesByMatch = new Map<string, InningsSummaryRecord[]>();
+  private readonly pushSubs = new Map<string, PushSubscriptionRecord>();
   private readonly jwtSecret = crypto.randomBytes(32).toString('hex');
 
   private hashPassword(password: string): string {
@@ -436,5 +438,20 @@ export class MemoryStore implements DataStore {
     const targetCycle = cycle ?? match.currentCycle;
     const list = this.summariesByMatch.get(matchId) ?? [];
     return list.filter((s) => s.cycle === targetCycle).sort((a, b) => a.innings - b.innings);
+  }
+
+  async savePushSubscription(input: PushSubscriptionRecord): Promise<void> {
+    if (!this.matches.has(input.matchId)) {
+      throw new HttpError(404, `Match '${input.matchId}' not found`);
+    }
+    this.pushSubs.set(input.endpoint, input);
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<void> {
+    this.pushSubs.delete(endpoint);
+  }
+
+  async getPushSubscriptions(matchId: string): Promise<PushSubscriptionRecord[]> {
+    return Array.from(this.pushSubs.values()).filter((s) => s.matchId === matchId);
   }
 }

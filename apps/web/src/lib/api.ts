@@ -180,4 +180,29 @@ export const api = {
       token,
       body: JSON.stringify(payload),
     }),
+
+  getPushPublicKey: (matchId: string) =>
+    apiFetch<{ enabled: boolean; publicKey: string | null }>(
+      `/api/matches/${encodeURIComponent(matchId)}/push/public-key`
+    ),
+
+  subscribePush: (
+    matchId: string,
+    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+    token?: string
+  ) =>
+    apiFetch<{ subscription: Record<string, unknown> }>(
+      `/api/matches/${encodeURIComponent(matchId)}/push/subscribe`,
+      {
+        method: 'POST',
+        token,
+        body: JSON.stringify(subscription),
+      }
+    ),
+
+  unsubscribePush: (matchId: string, endpoint: string) =>
+    apiFetch<{ ok: boolean }>(`/api/matches/${encodeURIComponent(matchId)}/push/subscribe`, {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    }),
 };

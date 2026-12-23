@@ -10,6 +10,7 @@ import { MatchSimulator } from './cricket/simulator.js';
 import { createExpressApp } from './app.js';
 import { MatchWsHub } from './ws/hub.js';
 import { LocalPubSub, RedisPubSubBus, type PubSubBus } from './ws/pubsub.js';
+import { WicketPushNotifier } from './notifications/webPush.js';
 
 export interface ServerRuntime {
   httpServer: http.Server;
@@ -17,6 +18,7 @@ export interface ServerRuntime {
   hub: MatchWsHub;
   simulator: MatchSimulator;
   llm: LlmProvider;
+  pushNotifier: WicketPushNotifier;
   close(): Promise<void>;
 }
 
@@ -24,6 +26,7 @@ export async function createServerRuntime(options?: {
   store?: DataStore;
   bus?: PubSubBus;
   llm?: LlmProvider;
+  pushNotifier?: WicketPushNotifier;
   instanceId?: string;
   startDemoLoop?: boolean;
   ballIntervalMs?: number;
@@ -39,6 +42,9 @@ export async function createServerRuntime(options?: {
   const bus: PubSubBus =
     options?.bus ??
     (cfg.redisUrl ? new RedisPubSubBus(cfg.redisUrl, instanceId, cfg.redisForcePublish) : new LocalPubSub());
+  const pushNotifier =
+    options?.pushNotifier ??
+    new WicketPushNotifier(cfg.vapidPublicKey, cfg.vapidPrivateKey, cfg.vapidSubject);
 
   if (store.kind === 'memory' && !options?.store) {
     console.warn('[boot] SUPABASE_* env vars not set — running with in-memory store (dev/test mode)');
@@ -77,9 +83,10 @@ export async function createServerRuntime(options?: {
     store,
     hub,
     options?.ballIntervalMs ?? cfg.demoBallIntervalMs,
-    llm
+    llm,
+    pushNotifier
   );
-  const app = createExpressApp(store, hub, simulator, llm);
+  const app = createExpressApp(store, hub, simulator, llm, pushNotifier);
   expressHandler = app;
 
   if (options?.startDemoLoop ?? cfg.demoSimulatorEnabled) {
@@ -92,6 +99,7 @@ export async function createServerRuntime(options?: {
     hub,
     simulator,
     llm,
+    pushNotifier,
     async close() {
       simulator.stop();
       await hub.close();

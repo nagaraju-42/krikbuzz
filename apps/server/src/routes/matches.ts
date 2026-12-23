@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { askSchema, chatSchema, predictionSchema, simulateSchema } from '@krikbuzz/shared';
+import {
+  askSchema,
+  chatSchema,
+  predictionSchema,
+  pushSubscribeSchema,
+  simulateSchema,
+} from '@krikbuzz/shared';
 import { askTheMatch } from '../ai/askMatch.js';
 import type { LlmProvider } from '../ai/geminiClient.js';
 import { buildGroundedMatchFacts } from '../ai/matchStats.js';
@@ -9,6 +15,7 @@ import type { DataStore } from '../db/store.js';
 import { HttpError } from '../errors.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { SlidingWindowRateLimiter } from '../middleware/rateLimit.js';
+import type { WicketPushNotifier } from '../notifications/webPush.js';
 import type { MatchWsHub } from '../ws/hub.js';
 
 function getMatchId(raw: string | string[] | undefined): string {
@@ -19,7 +26,8 @@ export function createMatchesRouter(
   store: DataStore,
   simulator: MatchSimulator,
   hub: MatchWsHub,
-  llm: LlmProvider
+  llm: LlmProvider,
+  pushNotifier?: WicketPushNotifier
 ): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(store);
@@ -210,6 +218,74 @@ export function createMatchesRouter(
 
       const result = await simulator.stepMatch(matchId, { runs, extraType, isWicket, wicketType });
       return res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Bonus: Web Push VAPID public key + browser subscription management for wicket alerts.
+  router.get('/:id/push/public-key', (_req, res) => {
+    res.json({
+      enabled: Boolean(pushNotifier?.isEnabled()),
+      publicKey: pushNotifier?.getPublicKey() ?? null,
+    });
+  });
+
+  router.post('/:id/push/subscribe', async (req, res, next) => {
+    try {
+      const matchId = getMatchId(req.params.id);
+      const match = await store.getMatch(matchId);
+      if (!match) {
+        throw new HttpError(404, `Match '${matchId}' not found`);
+      }
+
+      const parsed = pushSubscribeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Invalid push subscription payload');
+      }
+
+      let userId: string | null = null;
+      const header = req.headers.authorization;
+      if (header?.startsWith('Bearer ')) {
+        const token = header.slice('Bearer '.length).trim();
+        if (token) {
+          try {
+            const user = await store.verifyToken(token);
+            userId = user.id;
+          } catch {
+            // Anonymous push alerts stay allowed if a stale client token fails verification.
+          }
+        }
+      }
+
+      const subscription = {
+        userId,
+        matchId,
+        endpoint: parsed.data.endpoint,
+        p256dh: parsed.data.keys.p256dh,
+        auth: parsed.data.keys.auth,
+      };
+      await store.savePushSubscription(subscription);
+
+      res.status(201).json({ subscription });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/:id/push/subscribe', async (req, res, next) => {
+    try {
+      const endpoint =
+        typeof req.body?.endpoint === 'string'
+          ? req.body.endpoint
+          : typeof req.query.endpoint === 'string'
+            ? req.query.endpoint
+            : '';
+      if (!endpoint) {
+        throw new HttpError(400, 'Missing push endpoint');
+      }
+      await store.deletePushSubscription(endpoint);
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }

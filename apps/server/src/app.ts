@@ -7,6 +7,7 @@ import type { LlmProvider } from './ai/geminiClient.js';
 import type { MatchSimulator } from './cricket/simulator.js';
 import type { DataStore } from './db/store.js';
 import { HttpError } from './errors.js';
+import type { WicketPushNotifier } from './notifications/webPush.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 import { createMatchesRouter } from './routes/matches.js';
@@ -19,7 +20,8 @@ export function createExpressApp(
   store: DataStore,
   hub: MatchWsHub,
   simulator: MatchSimulator,
-  llm: LlmProvider
+  llm: LlmProvider,
+  pushNotifier?: WicketPushNotifier
 ) {
   const app = express();
   const hasWebBundle = fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'));
@@ -29,7 +31,7 @@ export function createExpressApp(
 
   app.use('/api/health', createHealthRouter(store, hub));
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm));
+  app.use('/api/matches', createMatchesRouter(store, simulator, hub, llm, pushNotifier));
 
   if (hasWebBundle) {
     app.get('/sw.js', (_req, res) => {

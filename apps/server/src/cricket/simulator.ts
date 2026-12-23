@@ -10,6 +10,7 @@ import type { DataStore } from '../db/store.js';
 import type { MatchWsHub } from '../ws/hub.js';
 import { enrichBallCommentaryAsync, generateInningsSummaryAsync } from '../ai/commentary.js';
 import { NoopLlmProvider, type LlmProvider } from '../ai/geminiClient.js';
+import type { WicketPushNotifier } from '../notifications/webPush.js';
 
 export interface SimulateOverrides {
   runs?: number;
@@ -217,7 +218,8 @@ export class MatchSimulator {
     private readonly store: DataStore,
     private readonly hub: MatchWsHub,
     private readonly intervalMs: number,
-    private readonly llm: LlmProvider = new NoopLlmProvider()
+    private readonly llm: LlmProvider = new NoopLlmProvider(),
+    private readonly pushNotifier?: WicketPushNotifier
   ) {}
 
   startDemoLoop(matchId = 'demo'): void {
@@ -376,6 +378,12 @@ export class MatchSimulator {
 
       const refreshedMatch = (await this.store.getMatch(matchId))!;
       this.hub.broadcastBall(savedBall, refreshedMatch.scoreboard);
+
+      if (savedBall.isWicket && this.pushNotifier) {
+        void this.pushNotifier.notifyWicket(savedBall, this.store).catch((err) => {
+          console.error('[push] wicket notification error:', err);
+        });
+      }
 
       // Fire-and-forget AI commentary enrichment so the live <1s feed never waits on an LLM.
       void enrichBallCommentaryAsync({

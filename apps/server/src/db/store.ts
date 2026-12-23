@@ -9,6 +9,7 @@ import type {
   PredictionBucket,
   PredictionRecord,
   PublicUser,
+  PushSubscriptionRecord,
   UserRole,
 } from '@krikbuzz/shared';
 
@@ -108,4 +109,8 @@ export interface DataStore {
     highlights: string[];
   }): Promise<InningsSummaryRecord>;
   getInningsSummaries(matchId: string, cycle?: number): Promise<InningsSummaryRecord[]>;
+
+  savePushSubscription(input: PushSubscriptionRecord): Promise<void>;
+  deletePushSubscription(endpoint: string): Promise<void>;
+  getPushSubscriptions(matchId: string): Promise<PushSubscriptionRecord[]>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, ClipboardList, MessageSquare, Radio, Trophy } from 'lucide-react';
+import { BellRing, Bot, ClipboardList, MessageSquare, Radio, Trophy, X } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { AskMatchPanel } from './components/AskMatchPanel';
 import { AuthModal } from './components/AuthModal';
@@ -9,6 +9,7 @@ import { PredictionsPanel } from './components/PredictionsPanel';
 import { ScorecardPanel } from './components/ScorecardPanel';
 import { ScoreboardHero } from './components/ScoreboardHero';
 import { useMatchSocket } from './hooks/useMatchSocket';
+import { usePushAlerts } from './hooks/usePushAlerts';
 import { loadSavedSession, saveSession, type AuthSession } from './lib/api';
 
 type MobileTab = 'feed' | 'predict' | 'chat' | 'ask' | 'scorecard';
@@ -58,6 +59,15 @@ export function App() {
     refreshNow,
   } = useMatchSocket(matchId);
 
+  const {
+    alertsEnabled,
+    alertsBusy,
+    alertStatusNote,
+    wicketToast,
+    dismissWicketToast,
+    toggleAlerts,
+  } = usePushAlerts(matchId, balls, session?.token);
+
   const handleLoginSuccess = (nextSession: AuthSession) => {
     setSession(nextSession);
     saveSession(nextSession);
@@ -78,12 +88,51 @@ export function App() {
         lastSeq={lastSeq}
         user={session?.user ?? null}
         simulatedOffline={simulatedOffline}
+        alertsEnabled={alertsEnabled}
+        alertsBusy={alertsBusy}
+        onToggleAlerts={() => void toggleAlerts()}
         onToggleOffline={toggleSimulatedOffline}
         onOpenAuth={() => setAuthOpen(true)}
         onLogout={handleLogout}
       />
 
       <main className="mx-auto max-w-6xl px-3 py-5 sm:px-6 space-y-5">
+        {wicketToast && (
+          <div
+            role="alert"
+            className="animate-wicket-shake flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-900 shadow-sm"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white">
+                <BellRing className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
+                  {wicketToast.title}
+                </p>
+                <p className="text-xs font-medium text-rose-900">{wicketToast.body}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissWicketToast}
+              aria-label="Dismiss wicket alert"
+              className="rounded-lg p-1 text-rose-500 hover:bg-rose-100"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {alertStatusNote && !wicketToast && (
+          <div
+            role="status"
+            className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800"
+          >
+            {alertStatusNote}
+          </div>
+        )}
+
         {isOfflineCached && (
           <div
             role="status"

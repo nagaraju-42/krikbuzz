@@ -28,6 +28,9 @@ export interface AppConfig {
   redisForcePublish: boolean;
   geminiApiKey: string;
   geminiModel: string;
+  vapidPublicKey: string;
+  vapidPrivateKey: string;
+  vapidSubject: string;
 }
 
 export function loadConfig(): AppConfig {
@@ -52,6 +55,9 @@ export function loadConfig(): AppConfig {
     redisForcePublish: process.env.REDIS_FORCE_PUBLISH === 'true',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+    vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+    vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@krikbuzz.live',
   };
 }
 
