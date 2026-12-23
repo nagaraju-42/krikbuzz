@@ -48,7 +48,7 @@ async function startCluster() {
         PORT: String(w.port),
         INSTANCE_ID: w.id,
         DEMO_SIMULATOR_ENABLED: w.simulator,
-        REDIS_FORCE_PUBLISH: process.env.REDIS_FORCE_PUBLISH || 'true',
+        REDIS_FORCE_PUBLISH: process.env.REDIS_FORCE_PUBLISH || 'false',
       },
       stdio: 'inherit',
     });

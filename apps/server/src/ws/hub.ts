@@ -11,6 +11,7 @@ interface ClientSession {
   lastSentSeq: number;
   pendingLive: BallEvent[];
   pendingScoreboards: Map<number, ScoreboardSnapshot>;
+  pendingRaw: string[];
   isAlive: boolean;
 }
 
@@ -102,6 +103,7 @@ export class MatchWsHub {
       lastSentSeq: hasSince ? parsedSince : 0,
       pendingLive: [],
       pendingScoreboards: new Map(),
+      pendingRaw: [],
       isAlive: true,
     };
 
@@ -187,6 +189,12 @@ export class MatchWsHub {
     }
     session.pendingLive = [];
     session.pendingScoreboards.clear();
+    for (const rawPayload of session.pendingRaw) {
+      if (session.ws.readyState === WebSocket.OPEN) {
+        session.ws.send(rawPayload);
+      }
+    }
+    session.pendingRaw = [];
     session.replaying = false;
   }
 
@@ -235,6 +243,9 @@ export class MatchWsHub {
     const room = this.rooms.get(ball.matchId);
     if (!room || room.size === 0) return;
 
+    // Serialize once per hub rather than calling JSON.stringify separately per viewer.
+    let serializedFrame: string | null = null;
+
     for (const session of room) {
       if (session.ws.readyState !== WebSocket.OPEN) {
         this.removeSession(session);
@@ -248,7 +259,15 @@ export class MatchWsHub {
       }
 
       if (ball.seq > session.lastSentSeq) {
-        this.sendBall(session, ball, scoreboard);
+        session.lastSentSeq = ball.seq;
+        serializedFrame ??= JSON.stringify({
+          type: 'ball',
+          seq: ball.seq,
+          matchId: ball.matchId,
+          ball,
+          scoreboard,
+        });
+        session.ws.send(serializedFrame);
       }
     }
   }
@@ -259,12 +278,21 @@ export class MatchWsHub {
 
     const payload = JSON.stringify(msg);
     for (const session of room) {
-      if (session.ws.readyState === WebSocket.OPEN) {
-        session.ws.send(payload);
-      } else {
+      if (session.ws.readyState !== WebSocket.OPEN) {
         this.removeSession(session);
+        continue;
+      }
+      if (session.replaying) {
+        // Buffer commentary/summary/leaderboard frames until ?since= ball replay finishes.
+        session.pendingRaw.push(payload);
+      } else {
+        session.ws.send(payload);
       }
     }
+  }
+
+  hasActiveViewers(matchId: string): boolean {
+    return this.getClientCount(matchId) > 0 || this.bus.hasRemoteActive();
   }
 
   getPubSubKind(): string {

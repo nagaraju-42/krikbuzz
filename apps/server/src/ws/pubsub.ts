@@ -13,6 +13,7 @@ export interface PubSubBus {
   publish(envelope: PubSubEnvelope): Promise<void>;
   subscribe(handler: (envelope: PubSubEnvelope) => void): Promise<void>;
   setLocalActive(hasClients: boolean): void;
+  hasRemoteActive(): boolean;
   close(): Promise<void>;
 }
 
@@ -24,6 +25,9 @@ export class LocalPubSub implements PubSubBus {
   async publish(): Promise<void> {}
   async subscribe(): Promise<void> {}
   setLocalActive(): void {}
+  hasRemoteActive(): boolean {
+    return false;
+  }
   async close(): Promise<void> {}
 }
 
@@ -33,9 +37,11 @@ export class LocalPubSub implements PubSubBus {
  */
 export class MemoryPubSubCluster {
   private readonly emitter = new EventEmitter();
+  private readonly activePeers = new Set<string>();
 
-  createEndpoint(): PubSubBus {
+  createEndpoint(peerId = `peer-${this.activePeers.size}-${Math.random()}`): PubSubBus {
     const emitter = this.emitter;
+    const activePeers = this.activePeers;
     const handlers = new Set<(env: PubSubEnvelope) => void>();
     const onEvent = (env: PubSubEnvelope) => {
       for (const h of handlers) h(env);
@@ -50,8 +56,18 @@ export class MemoryPubSubCluster {
       async subscribe(handler) {
         handlers.add(handler);
       },
-      setLocalActive() {},
+      setLocalActive(hasClients: boolean) {
+        if (hasClients) activePeers.add(peerId);
+        else activePeers.delete(peerId);
+      },
+      hasRemoteActive() {
+        for (const id of activePeers) {
+          if (id !== peerId) return true;
+        }
+        return false;
+      },
       async close() {
+        activePeers.delete(peerId);
         handlers.clear();
         emitter.off('message', onEvent);
       },
@@ -107,8 +123,17 @@ export class RedisPubSubBus implements PubSubBus {
     this.sub.on('message', (channel: string, raw: string) => {
       try {
         if (channel === PRESENCE_CHANNEL) {
-          const evt = JSON.parse(raw) as { instanceId: string; active: boolean };
+          const evt = JSON.parse(raw) as { instanceId: string; active?: boolean; ping?: boolean };
           if (evt.instanceId === this.instanceId) return;
+          if (evt.ping) {
+            // Re-announce if a peer restarts while we already hold live local viewers.
+            if (this.localActive) {
+              void this.pub
+                .publish(PRESENCE_CHANNEL, JSON.stringify({ instanceId: this.instanceId, active: true }))
+                .catch(() => {});
+            }
+            return;
+          }
           if (evt.active) this.remoteActive.add(evt.instanceId);
           else this.remoteActive.delete(evt.instanceId);
           return;
@@ -122,6 +147,11 @@ export class RedisPubSubBus implements PubSubBus {
         console.error('[redis-pubsub] failed to parse message:', err);
       }
     });
+
+    // Discover already-active peer hubs after worker boot without idling publish traffic.
+    void this.pub
+      .publish(PRESENCE_CHANNEL, JSON.stringify({ instanceId: this.instanceId, ping: true }))
+      .catch(() => {});
   }
 
   setLocalActive(hasClients: boolean): void {
@@ -130,6 +160,10 @@ export class RedisPubSubBus implements PubSubBus {
     void this.pub
       .publish(PRESENCE_CHANNEL, JSON.stringify({ instanceId: this.instanceId, active: hasClients }))
       .catch(() => {});
+  }
+
+  hasRemoteActive(): boolean {
+    return this.forcePublish || this.remoteActive.size > 0;
   }
 
   async publish(envelope: PubSubEnvelope): Promise<void> {
