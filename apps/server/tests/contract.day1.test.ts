@@ -2,8 +2,10 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
+import { NoopLlmProvider } from '../src/ai/geminiClient.js';
 import { createServerRuntime, type ServerRuntime } from '../src/index.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
+import { LocalPubSub } from '../src/ws/pubsub.js';
 
 function openWs(url: string): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
@@ -44,6 +46,8 @@ describe('Day 1 Contract: Health, Auth, Simulator, Replay & 50-Client Realtime',
   async function bootTestServer(oversPerInnings = 20) {
     const runtime = await createServerRuntime({
       store: new MemoryStore(),
+      llm: new NoopLlmProvider(),
+      bus: new LocalPubSub(),
       startDemoLoop: false,
       oversPerInnings,
     });

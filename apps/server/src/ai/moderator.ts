@@ -28,7 +28,7 @@ export async function moderateChatMessage(text: string, llm?: LlmProvider): Prom
     const raw = await llm.generateText({
       priority: 'user',
       temperature: 0,
-      maxTokens: 60,
+      maxTokens: 100,
       jsonMode: true,
       timeoutMs: 2000,
       systemPrompt:

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider, LlmRequest } from '../src/ai/geminiClient.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
 import { createServerRuntime, type ServerRuntime } from '../src/index.js';
+import { LocalPubSub } from '../src/ws/pubsub.js';
 
 class MockDelayedLlm implements LlmProvider {
   public readonly enabled = true;
@@ -31,6 +32,7 @@ describe('AI Features Contract: Grounding, Non-Blocking Commentary, Moderation &
     const runtime = await createServerRuntime({
       store: new MemoryStore(),
       llm,
+      bus: new LocalPubSub(),
       startDemoLoop: false,
       oversPerInnings,
     });

@@ -8,6 +8,7 @@ import { loadConfig } from '../src/config/env.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
 import { createServerRuntime, type ServerRuntime } from '../src/index.js';
 import { WicketPushNotifier } from '../src/notifications/webPush.js';
+import { LocalPubSub } from '../src/ws/pubsub.js';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof webpushTypes;
@@ -25,6 +26,7 @@ describe('Bonus: Web Push Wicket Notifications Contract', () => {
     const runtime = await createServerRuntime({
       store: new MemoryStore(),
       llm: new NoopLlmProvider(),
+      bus: new LocalPubSub(),
       pushNotifier,
       startDemoLoop: false,
       oversPerInnings: 4,

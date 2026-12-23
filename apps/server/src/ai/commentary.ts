@@ -37,7 +37,7 @@ export async function enrichBallCommentaryAsync(params: {
   const line = await llm.generateText({
     priority: 'background',
     temperature: 0.4,
-    maxTokens: 60,
+    maxTokens: 100,
     timeoutMs: 2500,
     systemPrompt:
       'Write exactly ONE crisp cricket commentary line (under 22 words) describing ONLY the supplied ball JSON. ' +

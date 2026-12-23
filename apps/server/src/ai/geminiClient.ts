@@ -27,7 +27,7 @@ export class GeminiClient implements LlmProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly model = 'gemini-2.5-flash',
+    private readonly model = 'gemini-3.5-flash-lite',
     private readonly maxRpm = 12,
     private readonly maxRpd = 450
   ) {}
@@ -106,9 +106,13 @@ export class GeminiClient implements LlmProvider {
       }
 
       const data = (await response.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
       };
-      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim();
+      const text = data.candidates?.[0]?.content?.parts
+        ?.filter((p) => !p.thought)
+        .map((p) => p.text ?? '')
+        .join('')
+        .trim();
       return text || null;
     } catch {
       return null;

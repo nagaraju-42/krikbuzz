@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { NoopLlmProvider } from '../src/ai/geminiClient.js';
 import { createServerRuntime } from '../src/index.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
+import { LocalPubSub } from '../src/ws/pubsub.js';
 
 describe('Over predictions locking, scoring & leaderboard ranking', () => {
   it('locks predictions once an over starts (even on a wide), blocks duplicates, and scores 10/3/0 after over completion', async () => {
     const store = new MemoryStore();
-    const runtime = await createServerRuntime({ store, startDemoLoop: false, oversPerInnings: 2 });
+    const runtime = await createServerRuntime({
+      store,
+      llm: new NoopLlmProvider(),
+      bus: new LocalPubSub(),
+      startDemoLoop: false,
+      oversPerInnings: 2,
+    });
 
     try {
       const fanA = await store.signup({ email: 'a@example.com', password: 'password123', name: 'Asha' });

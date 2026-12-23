@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
+import { NoopLlmProvider } from '../src/ai/geminiClient.js';
 import { createServerRuntime, type ServerRuntime } from '../src/index.js';
 import { MemoryStore } from '../src/db/memoryStore.js';
 import { MemoryPubSubCluster } from '../src/ws/pubsub.js';
@@ -54,6 +55,7 @@ describe('G1 Multi-Instance WebSocket Scaling via Pub/Sub', () => {
     const rt1 = await createServerRuntime({
       store: sharedStore,
       bus: clusterBus.createEndpoint(),
+      llm: new NoopLlmProvider(),
       instanceId: 'hub-1',
       startDemoLoop: false,
       oversPerInnings: 2,
@@ -61,6 +63,7 @@ describe('G1 Multi-Instance WebSocket Scaling via Pub/Sub', () => {
     const rt2 = await createServerRuntime({
       store: sharedStore,
       bus: clusterBus.createEndpoint(),
+      llm: new NoopLlmProvider(),
       instanceId: 'hub-2',
       startDemoLoop: false,
       oversPerInnings: 2,

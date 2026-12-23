@@ -17,7 +17,7 @@ services:
       - key: DEMO_OVERS_PER_INNINGS
         value: "20"
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

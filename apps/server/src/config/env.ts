@@ -54,7 +54,7 @@ export function loadConfig(): AppConfig {
     redisUrl: process.env.REDIS_URL || '',
     redisForcePublish: process.env.REDIS_FORCE_PUBLISH === 'true',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
     vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@krikbuzz.live',
