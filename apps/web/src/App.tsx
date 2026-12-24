@@ -232,7 +232,7 @@ export function App() {
               {leftTab === 'feed' ? (
                 <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />
               ) : (
-                <ScorecardPanel stats={stats} loading={loading} />
+                <ScorecardPanel stats={stats} balls={balls} loading={loading} />
               )}
             </div>
 
@@ -288,7 +288,7 @@ export function App() {
         ) : (
           <div>
             {mobileTab === 'feed' && <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />}
-            {mobileTab === 'scorecard' && <ScorecardPanel stats={stats} loading={loading} />}
+            {mobileTab === 'scorecard' && <ScorecardPanel stats={stats} balls={balls} loading={loading} />}
             {mobileTab === 'predict' && (
               <PredictionsPanel
                 matchId={matchId}

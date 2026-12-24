@@ -110,9 +110,33 @@ export function ScoreboardHero({
   const latestBall = currentInningsBalls[currentInningsBalls.length - 1] ?? balls[balls.length - 1];
   const moment = latestBall && latestBall.seq === flashSeq ? getMomentBanner(latestBall) : null;
 
+  const getBatterLine = (name: string) => {
+    let runs = 0;
+    let ballsFaced = 0;
+    for (const b of currentInningsBalls) {
+      if (b.batter !== name) continue;
+      runs += b.batsmanRuns;
+      if (b.extraType !== 'wide') ballsFaced += 1;
+    }
+    return `${runs}(${ballsFaced})`;
+  };
+
+  const getBowlerLine = (name: string) => {
+    let runsConceded = 0;
+    let wickets = 0;
+    for (const b of currentInningsBalls) {
+      if (b.bowler !== name) continue;
+      if (b.extraType !== 'bye' && b.extraType !== 'legbye') {
+        runsConceded += b.batsmanRuns + b.extras;
+      }
+      if (b.isWicket && b.wicketType !== 'run out') wickets += 1;
+    }
+    return `${wickets}/${runsConceded}`;
+  };
+
   useEffect(() => {
     if (!latestBall) return;
-    if (latestBall.isWicket || latestBall.runs === 4 || latestBall.runs === 6) {
+    if (latestBall.isWicket || (latestBall.batsmanRuns === 4 && !latestBall.extraType) || latestBall.batsmanRuns === 6) {
       setFlashSeq(latestBall.seq);
       const t = setTimeout(() => setFlashSeq(null), 2300);
       return () => clearTimeout(t);
@@ -310,16 +334,29 @@ export function ScoreboardHero({
               {/* Right: Clay Pitch Crease + 6-Ball Over Track */}
               <div className="flex flex-col items-start sm:items-end gap-2.5">
                 {latestBall && (
-                  <div className="pitch-clay flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs shadow-2xs">
+                  <div className="pitch-clay flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs shadow-2xs tabular-nums">
                     <WicketsIcon className="h-4 w-4 text-amber-900/75 shrink-0" />
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-extrabold text-slate-900">
                         {latestBall.batter}
-                        <span className="text-emerald-700">*</span>
+                        <span className="text-emerald-700">*</span>{' '}
+                        <span className="font-mono-num text-[11px] font-bold text-emerald-800">
+                          {getBatterLine(latestBall.batter)}
+                        </span>
                       </span>
-                      <span className="text-slate-600 font-medium">{latestBall.nonStriker}</span>
+                      <span className="text-slate-600 font-medium">
+                        {latestBall.nonStriker}{' '}
+                        <span className="font-mono-num text-[11px] text-slate-500">
+                          {getBatterLine(latestBall.nonStriker)}
+                        </span>
+                      </span>
                       <span className="text-amber-900/30">|</span>
-                      <span className="font-bold text-amber-900">{latestBall.bowler}</span>
+                      <span className="font-bold text-amber-900">
+                        {latestBall.bowler}{' '}
+                        <span className="font-mono-num text-[11px] text-amber-800">
+                          {getBowlerLine(latestBall.bowler)}
+                        </span>
+                      </span>
                     </div>
                     <WicketsIcon className="h-4 w-4 text-amber-900/75 shrink-0" />
                   </div>

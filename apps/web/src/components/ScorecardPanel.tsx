@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import type { BallEvent } from '@krikbuzz/shared';
 import type { GroundedStatsResponse } from '../lib/api';
 
 interface Props {
   stats: GroundedStatsResponse | null;
+  balls: BallEvent[];
   loading: boolean;
 }
 
-export function ScorecardPanel({ stats, loading }: Props) {
+export function ScorecardPanel({ stats, balls, loading }: Props) {
   const [selectedInn, setSelectedInn] = useState<1 | 2 | null>(null);
 
   if (loading && !stats) {
@@ -23,6 +25,20 @@ export function ScorecardPanel({ stats, loading }: Props) {
 
   const activeInnNumber = selectedInn ?? stats.currentInnings;
   const inn = stats.innings.find((i) => i.innings === activeInnNumber) ?? stats.innings[0];
+
+  // Aggregate per-over runs & wickets for the selected innings in the current match cycle.
+  const latestCycle = balls.length > 0 ? balls[balls.length - 1].cycle : null;
+  const overMap = new Map<number, { over: number; runs: number; wickets: number }>();
+  for (const b of balls) {
+    if (latestCycle !== null && b.cycle !== latestCycle) continue;
+    if (b.innings !== inn.innings) continue;
+    const entry = overMap.get(b.over) ?? { over: b.over, runs: 0, wickets: 0 };
+    entry.runs += b.runs;
+    if (b.isWicket) entry.wickets += 1;
+    overMap.set(b.over, entry);
+  }
+  const overBars = Array.from(overMap.values()).sort((a, b) => a.over - b.over);
+  const maxOverRuns = Math.max(12, ...overBars.map((o) => o.runs));
 
   return (
     <div className="space-y-4">
@@ -108,6 +124,54 @@ export function ScorecardPanel({ stats, loading }: Props) {
           {inn.extras.noballs}, b {inn.extras.byes}, lb {inn.extras.legbyes})
         </div>
       </div>
+
+      {/* Over-by-Over Runs Pulse */}
+      {overBars.length > 0 && (
+        <section className="relief-card rounded-2xl p-4" aria-label={`Innings ${inn.innings} over-by-over scoring chart`}>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+              Over-by-Over Scoring
+            </h3>
+            <span className="text-[11px] font-medium text-slate-500">
+              <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 mr-1" /> 11+ runs ·{' '}
+              <span className="inline-block h-2 w-2 rounded-full bg-rose-500 ml-1.5 mr-1" /> Wicket over
+            </span>
+          </div>
+          <div className="flex items-end gap-1.5 overflow-x-auto pb-1 pt-4">
+            {overBars.map((o) => {
+              const heightPct = Math.max(12, Math.round((o.runs / maxOverRuns) * 100));
+              const barColor =
+                o.runs >= 11 ? 'bg-emerald-500' : o.runs >= 6 ? 'bg-amber-400' : 'bg-sky-400';
+              return (
+                <div
+                  key={o.over}
+                  title={`Over ${o.over}: ${o.runs} runs${o.wickets ? `, ${o.wickets} wkt` : ''}`}
+                  className="flex min-w-[26px] flex-1 flex-col items-center gap-1"
+                >
+                  <div className="flex flex-col items-center h-24 w-full justify-end">
+                    {o.wickets > 0 && (
+                      <span
+                        className="mb-0.5 rounded-full bg-rose-600 px-1 text-[9px] font-extrabold text-white leading-tight"
+                        aria-label={`${o.wickets} wicket`}
+                      >
+                        {o.wickets > 1 ? `${o.wickets}W` : 'W'}
+                      </span>
+                    )}
+                    <span className="font-mono-num text-[10px] font-bold text-slate-700 mb-0.5">
+                      {o.runs}
+                    </span>
+                    <div
+                      style={{ height: `${Math.round(heightPct * 0.62)}px` }}
+                      className={`w-full max-w-[22px] rounded-t-md ${barColor} transition-all`}
+                    />
+                  </div>
+                  <span className="font-mono-num text-[10px] text-slate-400">{o.over}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Bowling Card */}
       <div className="relief-card overflow-x-auto rounded-2xl">
