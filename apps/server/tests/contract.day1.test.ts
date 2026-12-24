@@ -229,4 +229,62 @@ describe('Day 1 Contract: Health, Auth, Simulator, Replay & 50-Client Realtime',
     expect(nextCycleBall.body.ball.seq).toBe(9);
     expect(nextCycleBall.body.scoreboard.runs).toBe(4);
   });
+
+  it('rejects malformed JSON and invalid ?since=/unknown match params cleanly, and scopes leaderboard after admin reset', async () => {
+    const { baseUrl } = await bootTestServer(2);
+
+    const badJson = await request(baseUrl)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{"brokenJson":');
+    expect(badJson.status).toBe(400);
+
+    const badSince = await request(baseUrl).get('/api/matches/demo/balls?since=-5');
+    expect(badSince.status).toBe(400);
+
+    const missingMatch = await request(baseUrl).get('/api/matches/unknown-match/balls');
+    expect(missingMatch.status).toBe(404);
+
+    const fan = await request(baseUrl)
+      .post('/api/auth/signup')
+      .send({ email: 'resetfan@example.com', password: 'password123', name: 'Reset Fan' });
+    const admin = await request(baseUrl)
+      .post('/api/auth/login')
+      .send({ email: 'admin@krikbuzz.live', password: 'Admin@Krikbuzz123' });
+
+    await request(baseUrl)
+      .post('/api/matches/demo/predictions')
+      .set('Authorization', `Bearer ${fan.body.token}`)
+      .send({ innings: 1, over: 1, bucket: '6-10' })
+      .expect(201);
+
+    const lbBefore = await request(baseUrl).get('/api/matches/demo/leaderboard');
+    expect(lbBefore.body.leaderboard).toHaveLength(1);
+
+    const stepRes = await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${admin.body.token}`)
+      .send({ runs: 4 });
+    expect(stepRes.status).toBe(201);
+    expect(stepRes.body.ball.seq).toBe(1);
+
+    const resetRes = await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${admin.body.token}`)
+      .send({ action: 'reset' });
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.body.match.currentCycle).toBe(2);
+
+    // Leaderboard starts fresh for Cycle 2 while ball seq stays monotonic at 2.
+    const lbAfter = await request(baseUrl).get('/api/matches/demo/leaderboard');
+    expect(lbAfter.body.leaderboard).toHaveLength(0);
+
+    const afterResetBall = await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${admin.body.token}`)
+      .send({ runs: 1 });
+    expect(afterResetBall.status).toBe(201);
+    expect(afterResetBall.body.ball.cycle).toBe(2);
+    expect(afterResetBall.body.ball.seq).toBe(2);
+  });
 });
