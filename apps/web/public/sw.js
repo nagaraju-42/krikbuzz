@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'krikbuzz-pwa-v1';
+const CACHE_VERSION = 'krikbuzz-pwa-v2';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg'];
 const CACHEABLE_API_PATHS = [
   '/api/matches',
@@ -48,6 +48,14 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
+          // Fall back to the most recent cached response for the same API path when query params differ offline.
+          const cache = await caches.open(CACHE_VERSION);
+          const keys = await cache.keys();
+          const pathMatch = [...keys].reverse().find((k) => new URL(k.url).pathname === url.pathname);
+          if (pathMatch) {
+            const byPath = await cache.match(pathMatch);
+            if (byPath) return byPath;
+          }
           return new Response(JSON.stringify({ error: 'Offline and no cached API response' }), {
             status: 503,
             headers: { 'Content-Type': 'application/json' },

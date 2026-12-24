@@ -56,6 +56,7 @@ export function App() {
     error,
     isOfflineCached,
     cachedSavedAt,
+    catchupNotice,
     simulatedOffline,
     toggleSimulatedOffline,
     refreshNow,
@@ -158,6 +159,15 @@ export function App() {
             className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800"
           >
             {alertStatusNote}
+          </div>
+        )}
+
+        {catchupNotice && !isOfflineCached && (
+          <div
+            role="status"
+            className="animate-ball-enter rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 shadow-2xs"
+          >
+            {catchupNotice}
           </div>
         )}
 

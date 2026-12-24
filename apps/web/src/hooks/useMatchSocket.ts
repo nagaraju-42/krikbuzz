@@ -27,6 +27,7 @@ interface MatchSocketState {
   error: string | null;
   isOfflineCached: boolean;
   cachedSavedAt: string | null;
+  catchupNotice: string | null;
   simulatedOffline: boolean;
   toggleSimulatedOffline: () => void;
   refreshNow: () => void;
@@ -54,6 +55,7 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
   const [cachedSavedAt, setCachedSavedAt] = useState<string | null>(initialCache?.savedAt ?? null);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [hydratedOnce, setHydratedOnce] = useState(Boolean(initialCache));
+  const [catchupNotice, setCatchupNotice] = useState<string | null>(null);
 
   const lastSeqRef = useRef(initialCache?.lastSeq ?? 0);
   const reconnectAttemptRef = useRef(0);
@@ -62,6 +64,10 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
     initialCache?.balls?.length ? initialCache.balls[initialCache.balls.length - 1] : null
   );
   const lastStatsSeqRef = useRef(0);
+  const disconnectedAtSeqRef = useRef<number | null>(null);
+  const pendingCatchupRef = useRef(false);
+  const catchupCountRef = useRef(0);
+  const catchupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const hydrate = useCallback(async () => {
     if (!loadOfflineSnapshot(matchId)) {
@@ -165,6 +171,11 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
   useEffect(() => {
     if (!hydratedOnce) return;
     if (simulatedOffline || browserOffline) {
+      if (disconnectedAtSeqRef.current === null) {
+        disconnectedAtSeqRef.current = lastSeqRef.current;
+      }
+      pendingCatchupRef.current = true;
+      catchupCountRef.current = 0;
       wsRef.current?.close();
       wsRef.current = null;
       setWsStatus('offline');
@@ -173,6 +184,7 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
 
     let unmounted = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
       if (unmounted) return;
@@ -188,6 +200,28 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
         if (unmounted) return;
         reconnectAttemptRef.current = 0;
         setWsStatus('live');
+
+        if (pendingCatchupRef.current) {
+          const dropSeq = disconnectedAtSeqRef.current ?? since;
+          if (settleTimer) clearTimeout(settleTimer);
+          settleTimer = setTimeout(() => {
+            if (unmounted) return;
+            const missed = catchupCountRef.current;
+            pendingCatchupRef.current = false;
+            disconnectedAtSeqRef.current = null;
+            catchupCountRef.current = 0;
+
+            const msg =
+              missed > 0
+                ? `Reconnected · Caught up +${missed} missed ball${missed === 1 ? '' : 's'} cleanly via ?since=${dropSeq}`
+                : `Reconnected · Live stream synced at #${lastSeqRef.current}`;
+            setCatchupNotice(msg);
+            if (catchupTimerRef.current) clearTimeout(catchupTimerRef.current);
+            catchupTimerRef.current = setTimeout(() => {
+              setCatchupNotice((prev) => (prev === msg ? null : prev));
+            }, 4500);
+          }, 450);
+        }
       };
 
       ws.onmessage = (event) => {
@@ -200,6 +234,13 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
         }
 
         if (msg.type === 'ball') {
+          if (
+            pendingCatchupRef.current &&
+            disconnectedAtSeqRef.current !== null &&
+            msg.seq > disconnectedAtSeqRef.current
+          ) {
+            catchupCountRef.current += 1;
+          }
           lastSeqRef.current = Math.max(lastSeqRef.current, msg.seq);
           latestBallRef.current = msg.ball;
           setLastSeq(lastSeqRef.current);
@@ -236,6 +277,10 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
 
       ws.onclose = () => {
         if (unmounted || simulatedOffline) return;
+        if (disconnectedAtSeqRef.current === null) {
+          disconnectedAtSeqRef.current = lastSeqRef.current;
+        }
+        pendingCatchupRef.current = true;
         reconnectAttemptRef.current += 1;
         const baseDelay = Math.min(8000, 800 * Math.pow(1.6, reconnectAttemptRef.current - 1));
         const delayMs = Math.round(baseDelay * (0.8 + Math.random() * 0.4));
@@ -253,6 +298,7 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
     return () => {
       unmounted = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (settleTimer) clearTimeout(settleTimer);
       wsRef.current?.close();
     };
   }, [matchId, hydratedOnce, simulatedOffline, browserOffline]);
@@ -298,6 +344,7 @@ export function useMatchSocket(matchId: string, options?: { watchStats?: boolean
     error,
     isOfflineCached: (browserOffline || simulatedOffline) && Boolean(scoreboard),
     cachedSavedAt,
+    catchupNotice,
     simulatedOffline,
     toggleSimulatedOffline,
     refreshNow: () => void hydrate(),
