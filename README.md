@@ -11,7 +11,7 @@ A real-time cricket match centre built with TypeScript, Node.js (`Express` + nat
 - [x] **Fan chat & moderation baseline:** Realtime match chat, 5 messages / 10 seconds rate limiter (`429`), and baseline abuse block (`422`)
 - [x] **Multi-instance WebSocket scaling (`G1`):** Redis Pub/Sub adapter (`ioredis`) and 2-worker cluster proxy (`npm run start:cluster --workspace=@krikbuzz/server`)
 - [x] **Gemini AI features:** Non-blocking per-ball commentary, grounded "Ask the match" Q&A, AI chat moderation (`422`), and 3-highlight innings summaries (`G2`)
-- [x] **Mobile-first React UI:** Responsive scoreboard, live ball-by-ball feed with reconnect sync, scorecard, predictions, moderated chat, Ask-the-Match, and admin controls
+- [x] **Mobile-first React UI:** Responsive scoreboard with live crease figures, ball-by-ball feed with reconnect catch-up toast, scorecard with over-by-over scoring bars, predictions, moderated chat, Ask-the-Match, and admin controls
 - [x] **Offline PWA scorecard (Bonus):** Web App Manifest, Service Worker app-shell/API caching, local scorecard snapshot, and automatic `?since=` catch-up on reconnect
 - [x] **Web Push wicket & six alerts (Bonus):** VAPID push subscriptions (`GET /push/public-key`, `POST /push/subscribe`), background Service Worker notifications on wickets and sixes, and stale-endpoint cleanup
 - [x] **Voice "Ask the match" (Bonus):** Web Speech API microphone input (`SpeechRecognition`) and optional spoken answer readback (`speechSynthesis`)
@@ -101,3 +101,5 @@ Things I verified and debugged directly:
 - Fixed two real timing bugs in `MatchWsHub` found by my WebSocket tests: buffering live balls during async DB replay, and flushing the `101` handshake so fast loopback clients don't drop initial replayed frames.
 - Fixed a `.env` path resolution issue in `apps/server/src/config/env.ts` when running npm workspace scripts from `apps/server`.
 - Verified non-blocking commentary and numeric anti-hallucination guardrails using a delayed/rogue mock `LlmProvider` in `apps/server/tests/contract.ai.test.ts`.
+- Caught a subtle split-rate-limit bug when running 2 cluster workers (`hub-1` and `hub-2`), and moved chat & Q&A throttling into an atomic Redis Lua sorted-set window in `apps/server/src/middleware/rateLimit.ts`.
+- Fixed PostgREST's default 1,000-row query cutoff by paginating `getBallsAfter`, `getCycleBalls`, and `getLeaderboard` cleanly via `.range()`.
