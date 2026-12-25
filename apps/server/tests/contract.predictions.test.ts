@@ -110,5 +110,32 @@ describe('Predictions & Leaderboard HTTP/WS Contract', () => {
     const lbEvent = wsFrames.find((f) => f.type === 'leaderboard');
     expect(lbEvent?.actualRuns).toBe(12);
     ws.close();
+
+    // Verify grounded /stats endpoint and missing match handling
+    const statsRes = await request(baseUrl).get('/api/matches/demo/stats').expect(200);
+    expect(statsRes.body.stats.overallTopScorer).toBeTruthy();
+    expect(statsRes.body.stats.innings[0].totalRuns).toBe(12);
+    await request(baseUrl).get('/api/matches/missing/stats').expect(404);
+
+    // Verify fan cannot pause/resume simulator while admin can control it cleanly
+    await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${fan1.body.token}`)
+      .send({ action: 'pause' })
+      .expect(403);
+
+    const paused = await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${admin.body.token}`)
+      .send({ action: 'pause' })
+      .expect(200);
+    expect(paused.body.status).toBe('paused');
+
+    const resumed = await request(baseUrl)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${admin.body.token}`)
+      .send({ action: 'resume' })
+      .expect(200);
+    expect(resumed.body.status).toBe('running');
   });
 });
