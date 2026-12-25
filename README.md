@@ -49,10 +49,11 @@ npm test
 npm run dev:server
 ```
 
-To verify 50 concurrent WebSocket clients (`<1s` fan-out + `?since=` replay) against a running local or deployed server:
+To verify 50 concurrent WebSocket clients (`<1s` fan-out + `?since=` replay) or all live contract endpoints against a running local or deployed server:
 
 ```bash
 node scripts/load-test.mjs http://127.0.0.1:3001
+node scripts/verify-live.mjs http://127.0.0.1:3001
 ```
 
 To deploy with Render Free (`render.yaml`) or Docker (`Dockerfile`), set your Supabase, Gemini, Redis (`REDIS_URL`), and optional VAPID (`npx web-push generate-vapid-keys`) keys and run:
