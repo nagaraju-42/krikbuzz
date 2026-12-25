@@ -222,7 +222,14 @@ export function PredictionsPanel({ matchId, scoreboard, leaderboard, token, user
                           {entry.rank}
                         </span>
                       </td>
-                      <td className="py-2.5 font-bold text-slate-900">{entry.name}</td>
+                      <td className="py-2.5 font-bold text-slate-900">
+                        {entry.name}
+                        {entry.userId === user?.id && (
+                          <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800">
+                            You
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2.5 text-right font-mono-num text-slate-500">{entry.exactHits}</td>
                       <td className="py-2.5 pl-2 text-right font-mono-num font-bold text-emerald-700">
                         {entry.totalPoints}

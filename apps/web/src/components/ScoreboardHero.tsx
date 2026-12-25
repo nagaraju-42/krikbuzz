@@ -321,13 +321,35 @@ export function ScoreboardHero({
                   <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-num text-xs font-bold text-emerald-800">
                     CRR {scoreboard.runRate.toFixed(2)}
                   </span>
+                  {runsNeeded === null && scoreboard.legalBalls >= 6 && (
+                    <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono-num text-xs font-semibold text-slate-700">
+                      Proj {Math.round(scoreboard.runRate * oversPerInnings)}
+                    </span>
+                  )}
                 </div>
 
-                {runsNeeded !== null && (
-                  <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800 tabular-nums">
-                    Target {scoreboard.targetRuns} · Need {runsNeeded} off {ballsLeft} balls
-                    {rrr ? ` · RRR ${rrr}` : ''}
-                  </p>
+                {runsNeeded !== null && scoreboard.targetRuns && (
+                  <div className="mt-2 inline-block max-w-full rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5">
+                    <p className="text-xs font-semibold text-amber-800 tabular-nums">
+                      Target {scoreboard.targetRuns} · Need {runsNeeded} off {ballsLeft} balls
+                      {rrr ? ` · RRR ${rrr}` : ''}
+                    </p>
+                    <div
+                      className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-amber-200/70"
+                      role="progressbar"
+                      aria-label="Chase progress toward target"
+                      aria-valuenow={Math.min(scoreboard.runs, scoreboard.targetRuns)}
+                      aria-valuemin={0}
+                      aria-valuemax={scoreboard.targetRuns}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.round((scoreboard.runs / scoreboard.targetRuns) * 100))}%`,
+                        }}
+                        className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 

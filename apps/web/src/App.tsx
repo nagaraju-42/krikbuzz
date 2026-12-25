@@ -83,6 +83,12 @@ export function App() {
 
   return (
     <div className="min-h-screen text-slate-900 pb-20 lg:pb-10">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-slate-900 focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-white"
+      >
+        Skip to match centre
+      </a>
       <ScoreboardHero
         match={match}
         scoreboard={scoreboard}
@@ -99,7 +105,7 @@ export function App() {
         onLogout={handleLogout}
       />
 
-      <main className="mx-auto max-w-6xl px-3 py-5 sm:px-6 space-y-5">
+      <main id="main-content" className="mx-auto max-w-6xl px-3 py-5 sm:px-6 space-y-5">
         {wicketToast && (
           <div
             role="alert"
@@ -210,44 +216,73 @@ export function App() {
         {isDesktop ? (
           <div className="grid grid-cols-12 gap-6">
             <div className="col-span-7 space-y-3.5">
-              <div className="inline-flex gap-1 rounded-2xl bg-slate-200/75 p-1" role="tablist" aria-label="Match view">
+              <div
+                className="inline-flex gap-1 rounded-2xl bg-slate-200/75 p-1"
+                role="tablist"
+                aria-label="Match view"
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    setLeftTab((prev) => (prev === 'feed' ? 'scorecard' : 'feed'));
+                  }
+                }}
+              >
                 <button
+                  id="tab-feed"
                   type="button"
                   role="tab"
+                  aria-controls="panel-match-left"
                   aria-selected={leftTab === 'feed'}
                   onClick={() => setLeftTab('feed')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                     leftTab === 'feed'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Radio className="h-3.5 w-3.5 text-emerald-600" /> Ball-by-Ball
+                  <Radio className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Ball-by-Ball
                 </button>
                 <button
+                  id="tab-scorecard"
                   type="button"
                   role="tab"
+                  aria-controls="panel-match-left"
                   aria-selected={leftTab === 'scorecard'}
                   onClick={() => setLeftTab('scorecard')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                     leftTab === 'scorecard'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <ClipboardList className="h-3.5 w-3.5 text-emerald-600" /> Scorecard
+                  <ClipboardList className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> Scorecard
                 </button>
               </div>
 
-              {leftTab === 'feed' ? (
-                <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />
-              ) : (
-                <ScorecardPanel stats={stats} balls={balls} loading={loading} />
-              )}
+              <div
+                id="panel-match-left"
+                role="tabpanel"
+                aria-labelledby={leftTab === 'feed' ? 'tab-feed' : 'tab-scorecard'}
+              >
+                {leftTab === 'feed' ? (
+                  <LiveFeedPanel balls={balls} summaries={summaries} loading={loading} />
+                ) : (
+                  <ScorecardPanel stats={stats} balls={balls} loading={loading} />
+                )}
+              </div>
             </div>
 
             <div className="col-span-5 space-y-3.5">
-              <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/75 p-1" role="tablist" aria-label="Fan features">
+              <div
+                className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/75 p-1"
+                role="tablist"
+                aria-label="Fan features"
+                onKeyDown={(e) => {
+                  const order: SideTab[] = ['predict', 'chat', 'ask'];
+                  const idx = order.indexOf(sideTab);
+                  if (e.key === 'ArrowRight') setSideTab(order[(idx + 1) % order.length]);
+                  if (e.key === 'ArrowLeft') setSideTab(order[(idx + order.length - 1) % order.length]);
+                }}
+              >
                 {[
                   { id: 'predict' as const, label: 'Predict', icon: Trophy },
                   { id: 'chat' as const, label: 'Chat', icon: MessageSquare },
@@ -257,42 +292,50 @@ export function App() {
                   return (
                     <button
                       key={tab.id}
+                      id={`tab-${tab.id}`}
                       type="button"
                       role="tab"
+                      aria-controls="panel-fan-right"
                       aria-selected={sideTab === tab.id}
                       onClick={() => setSideTab(tab.id)}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                         sideTab === tab.id
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5 text-emerald-600" /> {tab.label}
+                      <Icon className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> {tab.label}
                     </button>
                   );
                 })}
               </div>
 
-              {sideTab === 'predict' && (
-                <PredictionsPanel
-                  matchId={matchId}
-                  scoreboard={scoreboard}
-                  leaderboard={leaderboard}
-                  token={session?.token ?? null}
-                  user={session?.user ?? null}
-                  onRequireAuth={() => setAuthOpen(true)}
-                />
-              )}
-              {sideTab === 'chat' && (
-                <FanChatPanel
-                  matchId={matchId}
-                  messages={chatMessages}
-                  token={session?.token ?? null}
-                  user={session?.user ?? null}
-                  onRequireAuth={() => setAuthOpen(true)}
-                />
-              )}
-              {sideTab === 'ask' && <AskMatchPanel matchId={matchId} />}
+              <div
+                id="panel-fan-right"
+                role="tabpanel"
+                aria-labelledby={`tab-${sideTab}`}
+              >
+                {sideTab === 'predict' && (
+                  <PredictionsPanel
+                    matchId={matchId}
+                    scoreboard={scoreboard}
+                    leaderboard={leaderboard}
+                    token={session?.token ?? null}
+                    user={session?.user ?? null}
+                    onRequireAuth={() => setAuthOpen(true)}
+                  />
+                )}
+                {sideTab === 'chat' && (
+                  <FanChatPanel
+                    matchId={matchId}
+                    messages={chatMessages}
+                    token={session?.token ?? null}
+                    user={session?.user ?? null}
+                    onRequireAuth={() => setAuthOpen(true)}
+                  />
+                )}
+                {sideTab === 'ask' && <AskMatchPanel matchId={matchId} />}
+              </div>
             </div>
           </div>
         ) : (
@@ -342,8 +385,9 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setMobileTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition ${
+                className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-bold transition focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-500 ${
                   active ? 'text-emerald-700' : 'text-slate-400 hover:text-slate-700'
                 }`}
               >
