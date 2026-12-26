@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { BallEvent, InningsSummaryRecord } from '@krikbuzz/shared';
+
+type FeedFilter = 'all' | 'wickets' | 'boundaries';
 
 interface Props {
   balls: BallEvent[];
@@ -58,7 +61,13 @@ function outcomeBadge(ball: BallEvent): { text: string; cls: string; bar: string
 }
 
 export function LiveFeedPanel({ balls, summaries, loading }: Props) {
+  const [filter, setFilter] = useState<FeedFilter>('all');
   const reversed = [...balls].reverse().slice(0, 60);
+  const filtered = reversed.filter((b) => {
+    if (filter === 'wickets') return b.isWicket;
+    if (filter === 'boundaries') return b.batsmanRuns === 6 || (b.batsmanRuns === 4 && !b.extraType);
+    return true;
+  });
 
   const overRunsMap = new Map<string, { runs: number; wickets: number }>();
   for (const b of balls) {
@@ -107,13 +116,55 @@ export function LiveFeedPanel({ balls, summaries, loading }: Props) {
           <p className="mt-1 text-xs text-slate-500">Live deliveries stream here automatically every ~2.5s.</p>
         </div>
       ) : (
-        <ul className="space-y-2.5" aria-live="polite" aria-label="Ball by ball commentary feed">
-          {reversed.map((ball, idx) => {
-            const chip = outcomeBadge(ball);
-            const isOverEnd = ball.isLegal && ball.oversDisplay.endsWith('.0');
-            const overStats = isOverEnd
-              ? overRunsMap.get(`${ball.cycle}:${ball.innings}:${ball.over}`)
-              : null;
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex gap-1 rounded-xl bg-white border border-slate-200 p-1 shadow-2xs" role="group" aria-label="Filter commentary balls">
+              {[
+                { id: 'all' as const, label: 'All Balls' },
+                { id: 'wickets' as const, label: 'Wickets' },
+                { id: 'boundaries' as const, label: '4s & 6s' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={filter === opt.id}
+                  onClick={() => setFilter(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                    filter === opt.id
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <span className="font-mono-num text-[11px] font-medium text-slate-500">
+              Showing {filtered.length} of {reversed.length}
+            </span>
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="relief-card-sm rounded-2xl border-dashed p-6 text-center space-y-2">
+              <p className="text-xs font-semibold text-slate-600">
+                No {filter === 'wickets' ? 'wickets' : 'boundaries'} in the latest {reversed.length} deliveries.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Show all balls
+              </button>
+            </div>
+          ) : (
+            <ul className="space-y-2.5" aria-live="polite" aria-label="Ball by ball commentary feed">
+              {filtered.map((ball, idx) => {
+                const chip = outcomeBadge(ball);
+                const isOverEnd = filter === 'all' && ball.isLegal && ball.oversDisplay.endsWith('.0');
+                const overStats = isOverEnd
+                  ? overRunsMap.get(`${ball.cycle}:${ball.innings}:${ball.over}`)
+                  : null;
 
             return (
               <li key={ball.seq} className="space-y-2">
@@ -157,7 +208,9 @@ export function LiveFeedPanel({ balls, summaries, loading }: Props) {
               </li>
             );
           })}
-        </ul>
+            </ul>
+          )}
+        </>
       )}
     </div>
   );

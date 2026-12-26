@@ -11,6 +11,8 @@ interface Props {
   onRequireAuth: () => void;
 }
 
+const QUICK_CHEERS = ['What a shot!', 'Need a wicket!', 'SIX incoming!'];
+
 export function FanChatPanel({ matchId, messages, token, user, onRequireAuth }: Props) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -21,20 +23,19 @@ export function FanChatPanel({ matchId, messages, token, user, onRequireAuth }: 
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const handleSend = async (e: FormEvent) => {
-    e.preventDefault();
+  const postChat = async (rawText: string, clearInput = false) => {
     if (!token || !user) {
       onRequireAuth();
       return;
     }
-    const clean = text.trim();
-    if (!clean) return;
+    const clean = rawText.trim();
+    if (!clean || sending) return;
 
     setSending(true);
     setError(null);
     try {
       await api.sendChat(matchId, token, clean);
-      setText('');
+      if (clearInput) setText('');
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 422) {
@@ -50,6 +51,11 @@ export function FanChatPanel({ matchId, messages, token, user, onRequireAuth }: 
     } finally {
       setSending(false);
     }
+  };
+
+  const handleSend = (e: FormEvent) => {
+    e.preventDefault();
+    void postChat(text, true);
   };
 
   return (
@@ -105,28 +111,43 @@ export function FanChatPanel({ matchId, messages, token, user, onRequireAuth }: 
       )}
 
       {user ? (
-        <form onSubmit={handleSend} className="border-t border-slate-100 p-3 flex gap-2 bg-white">
-          <label htmlFor="chat-input" className="sr-only">
-            Chat message
-          </label>
-          <input
-            id="chat-input"
-            type="text"
-            maxLength={400}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Cheer for your team..."
-            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-emerald-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={sending || !text.trim()}
-            aria-label="Send message"
-            className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-3.5 py-2 text-white font-bold shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition active:scale-95"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
+        <div className="border-t border-slate-100 bg-white">
+          <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+            {QUICK_CHEERS.map((cheer) => (
+              <button
+                key={cheer}
+                type="button"
+                disabled={sending}
+                onClick={() => void postChat(cheer)}
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 transition"
+              >
+                {cheer}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={handleSend} className="p-3 flex gap-2">
+            <label htmlFor="chat-input" className="sr-only">
+              Chat message
+            </label>
+            <input
+              id="chat-input"
+              type="text"
+              maxLength={400}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Cheer for your team..."
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-emerald-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={sending || !text.trim()}
+              aria-label="Send message"
+              className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-3.5 py-2 text-white font-bold shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition active:scale-95"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
       ) : (
         <div className="border-t border-slate-100 p-3 bg-white">
           <button
