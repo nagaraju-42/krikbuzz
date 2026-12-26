@@ -104,3 +104,4 @@ Things I verified and debugged directly:
 - Verified non-blocking commentary and numeric anti-hallucination guardrails using a delayed/rogue mock `LlmProvider` in `apps/server/tests/contract.ai.test.ts`.
 - Caught a subtle split-rate-limit bug when running 2 cluster workers (`hub-1` and `hub-2`), and moved chat & Q&A throttling into an atomic Redis Lua sorted-set window in `apps/server/src/middleware/rateLimit.ts`.
 - Fixed PostgREST's default 1,000-row query cutoff by paginating `getBallsAfter`, `getCycleBalls`, and `getLeaderboard` cleanly via `.range()`.
+- Added automatic archived-cycle retention (`cycle < current_cycle - 2`) on match rollover so 24/7 `demo` loops stay fast and compact in Postgres without breaking monotonic `seq`.
