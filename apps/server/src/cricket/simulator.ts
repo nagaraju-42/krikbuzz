@@ -301,14 +301,20 @@ export class MatchSimulator {
         });
       } else if (match.status === 'completed') {
         // Loop the forever-demo match into a fresh cycle while balls.seq keeps rising monotonically!
+        const nextCycle = match.currentCycle + 1;
         match = await this.store.updateMatch(matchId, {
           status: 'live',
-          currentCycle: match.currentCycle + 1,
+          currentCycle: nextCycle,
           currentInnings: 1,
           battingTeam: match.teamA,
           bowlingTeam: match.teamB,
           targetRuns: null,
         });
+        if (nextCycle > 3) {
+          void this.store.pruneOldCycles?.(matchId, nextCycle - 2).catch((err) => {
+            console.error('[simulator] cycle retention prune error:', err);
+          });
+        }
       }
 
       const inningsBalls = await this.store.getCurrentInningsBalls(matchId);

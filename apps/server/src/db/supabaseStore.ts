@@ -808,6 +808,18 @@ export class SupabaseStore implements DataStore {
       auth: row.auth,
     }));
   }
+
+  async pruneOldCycles(matchId: string, minCycleToKeep: number): Promise<void> {
+    if (minCycleToKeep <= 1) return;
+    // Keep only recent cycles in Postgres so 24/7 demo loops stay under free storage limits
+    // while matches.last_seq keeps climbing monotonically.
+    const tables = ['balls', 'predictions', 'innings_summaries'] as const;
+    await Promise.all(
+      tables.map((table) =>
+        this.admin.from(table).delete().eq('match_id', matchId).lt('cycle', minCycleToKeep)
+      )
+    );
+  }
 }
 
 interface DbSummaryRow {

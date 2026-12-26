@@ -441,6 +441,22 @@ export class MemoryStore implements DataStore {
     return list.filter((s) => s.cycle === targetCycle).sort((a, b) => a.innings - b.innings);
   }
 
+  async pruneOldCycles(matchId: string, minCycleToKeep: number): Promise<void> {
+    if (minCycleToKeep <= 1) return;
+    const balls = this.ballsByMatch.get(matchId);
+    if (balls) {
+      this.ballsByMatch.set(matchId, balls.filter((b) => b.cycle >= minCycleToKeep));
+    }
+    const preds = this.predictionsByMatch.get(matchId);
+    if (preds) {
+      this.predictionsByMatch.set(matchId, preds.filter((p) => p.cycle >= minCycleToKeep));
+    }
+    const sums = this.summariesByMatch.get(matchId);
+    if (sums) {
+      this.summariesByMatch.set(matchId, sums.filter((s) => s.cycle >= minCycleToKeep));
+    }
+  }
+
   async savePushSubscription(input: PushSubscriptionRecord): Promise<void> {
     if (!this.matches.has(input.matchId)) {
       throw new HttpError(404, `Match '${input.matchId}' not found`);

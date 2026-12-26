@@ -113,4 +113,6 @@ export interface DataStore {
   savePushSubscription(input: PushSubscriptionRecord): Promise<void>;
   deletePushSubscription(endpoint: string): Promise<void>;
   getPushSubscriptions(matchId: string): Promise<PushSubscriptionRecord[]>;
+
+  pruneOldCycles?(matchId: string, minCycleToKeep: number): Promise<void>;
 }
